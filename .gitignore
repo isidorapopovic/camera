@@ -33,6 +33,7 @@ data/media/
 *.sqlite3
 *.db-wal
 *.db-shm
+local_buffer/
 
 # Evaluation & scratch outputs
 eval_report*.json

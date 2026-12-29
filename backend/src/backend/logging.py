@@ -22,6 +22,15 @@ class SecretRedactingFilter(logging.Filter):
         self._secrets = [s for s in (secrets or []) if s]
 
     def filter(self, record: logging.LogRecord) -> bool:
+        if record.name == "uvicorn.access" and isinstance(record.args, tuple):
+            # Preserve the 5-tuple args uvicorn.logging.AccessFormatter expects.
+            if isinstance(record.msg, str):
+                record.msg = redact_secrets(record.msg, self._secrets)
+            record.args = tuple(
+                redact_secrets(arg, self._secrets) if isinstance(arg, str) else arg
+                for arg in record.args
+            )
+            return True
         msg = record.getMessage()
         record.msg = redact_secrets(msg, self._secrets)
         record.args = ()
