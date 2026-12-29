@@ -4,6 +4,7 @@ import { Layout, NAV_ITEMS, type NavKey } from "./components/Layout";
 import { CamerasSetupPage } from "./pages/CamerasSetupPage";
 import { LoginPage } from "./pages/LoginPage";
 import { PlaceholderPage } from "./pages/PlaceholderPage";
+import { ShelvesAlertsPage } from "./pages/ShelvesAlertsPage";
 
 export default function App() {
   const [user, setUser] = useState<UserProfile | null>(null);
@@ -69,6 +70,8 @@ export default function App() {
     >
       {activeNav === "cameras" ? (
         <CamerasSetupPage role={user.role} />
+      ) : activeNav === "shelves" ? (
+        <ShelvesAlertsPage role={user.role} storeTimezone={store.timezone} />
       ) : (
         <PlaceholderPage
           title={currentItem.label}

@@ -74,6 +74,54 @@ export interface SnapshotResult {
   captured_at_utc: string;
 }
 
+export interface ShelfReferenceItem {
+  id: string;
+  zone_id: string;
+  reference_type: "full" | "empty";
+  image_url: string;
+  checksum_sha256: string;
+  captured_at_utc: string;
+  is_active: boolean;
+  blurred_person_count?: number;
+  is_synthetic_frame?: boolean;
+}
+
+export interface AlertItem {
+  id: string;
+  store_id: string;
+  camera_id: string;
+  camera_name: string;
+  zone_id: string | null;
+  zone_name: string | null;
+  alert_type: string;
+  severity: string;
+  status: string;
+  opened_at_utc: string;
+  last_confirmed_at_utc: string;
+  acknowledged_at_utc: string | null;
+  resolved_at_utc: string | null;
+  resolution_note: string | null;
+  blurred_snapshot_url: string | null;
+  is_demo: boolean;
+}
+
+export interface ShelfStatusItem {
+  zone_id: string;
+  zone_name: string;
+  camera_id: string;
+  camera_name: string;
+  camera_status: string;
+  state: "full" | "low" | "empty" | "unknown";
+  confidence_score: number | null;
+  unknown_reason: string | null;
+  observed_at_utc: string | null;
+  has_full_ref: boolean;
+  has_empty_ref: boolean;
+  full_ref_url: string | null;
+  empty_ref_url: string | null;
+  open_alert: AlertItem | null;
+}
+
 export class ApiError extends Error {
   status: number;
   detail: string;
@@ -178,4 +226,28 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+
+  listAlerts: (statusFilter?: string) =>
+    requestJson<AlertItem[]>(
+      statusFilter ? `/api/v1/alerts?status=${encodeURIComponent(statusFilter)}` : "/api/v1/alerts",
+    ),
+  listShelvesStatus: () => requestJson<ShelfStatusItem[]>("/api/v1/alerts/shelves"),
+  patchAlert: (alertId: string, action: "acknowledge" | "resolve" | "false_alarm", note?: string) =>
+    requestJson<AlertItem>(`/api/v1/alerts/${alertId}`, {
+      method: "PATCH",
+      body: JSON.stringify(note ? { action, note } : { action }),
+    }),
+  listShelfReferences: (zoneId: string) =>
+    requestJson<ShelfReferenceItem[]>(`/api/v1/zones/${zoneId}/references`),
+  uploadShelfReference: (zoneId: string, referenceType: "full" | "empty", file?: File) => {
+    const fd = new FormData();
+    fd.append("reference_type", referenceType);
+    if (file) {
+      fd.append("file", file);
+    }
+    return requestJson<ShelfReferenceItem>(`/api/v1/zones/${zoneId}/references`, {
+      method: "POST",
+      body: fd,
+    });
+  },
 };
