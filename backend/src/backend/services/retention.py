@@ -205,10 +205,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     from backend.config import get_settings
-    from backend.db.session import SessionLocal
+    from backend.db.session import get_session_factory
 
     settings = get_settings()
-    with SessionLocal() as db:
+    session_factory = get_session_factory()
+    with session_factory() as db:
         report = run_retention_purge(
             db,
             Path(settings.media_root),

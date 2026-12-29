@@ -378,3 +378,14 @@ def test_skips_demo_store_by_default_unless_include_demo_true(db_session, tmp_pa
     rep_inc = run_retention_purge(db_session, tmp_path, now_utc=now, dry_run=False, include_demo=True)
     stats = next(s for s in rep_inc.stores if s.store_id == sid)
     assert stats.visit_events_deleted == 1
+
+
+def test_retention_cli_dry_run_exits_zero(capsys) -> None:
+    import json
+    from backend.services.retention import main as retention_main
+
+    rc = retention_main(["--dry-run"])
+    assert rc == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["dry_run"] is True
+    assert payload["include_demo"] is False
