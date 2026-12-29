@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import UUID, uuid4
 
+import cv2
 import httpx
 import psutil
 
@@ -19,8 +20,17 @@ from vision.buffer.shipper import EventShipper
 from vision.buffer.sqlite_buffer import SqliteEventBuffer
 from vision.config_client import BackendConfigClient, WorkerCameraConfig
 from vision.detectors.yolox_onnx import YoloxOnnxDetector
-from vision.interfaces import Detector, EventBuffer, Tracker, VideoSource
-from vision.models import EventEnvelope, SourceClockType, WorkerMetrics
+from vision.interfaces import Detector, EventBuffer, PrivacyFilter, ShelfChecker, Tracker, VideoSource
+from vision.models import (
+    EventEnvelope,
+    ShelfCheckResult,
+    ShelfReferenceBundle,
+    ShelfState,
+    SourceClockType,
+    WorkerMetrics,
+)
+from vision.privacy.blur import PersonBlurFilter
+from vision.shelf.reference_v1 import ReferenceCompareV1
 from vision.sources.file_source import FileVideoSource
 from vision.trackers.bytetrack import ByteTrackAdapter
 
@@ -120,6 +130,33 @@ def _dwell_to_envelope(
     )
 
 
+def _shelf_obs_to_envelope(
+    *,
+    config: WorkerCameraConfig,
+    result: ShelfCheckResult,
+    source_clock_type: SourceClockType,
+    blurred_snapshot_path: str | None,
+) -> EventEnvelope:
+    return EventEnvelope(
+        event_id=uuid4(),
+        schema_version=1,
+        store_id=config.store_id,
+        camera_id=config.camera_id,
+        occurred_at_utc=result.observed_at_utc,
+        source_clock_type=source_clock_type,
+        type="shelf_observation",
+        payload={
+            "zone_id": str(result.zone_id),
+            "observed_at_utc": _format_utc(result.observed_at_utc),
+            "state": str(result.state),
+            "confidence_score": result.confidence_score,
+            "unknown_reason": str(result.unknown_reason) if result.unknown_reason is not None else None,
+            "method_version": result.method_version,
+            "blurred_snapshot_path": blurred_snapshot_path,
+        },
+    )
+
+
 def _try_send_heartbeat(client: BackendConfigClient, metrics: WorkerMetrics, status: str) -> None:
     try:
         client.send_heartbeat(metrics, status=status)
@@ -141,8 +178,12 @@ def run_worker_loop(
     line_crosser: LineCrosser | None = None,
     dwell_tracker: DwellTracker | None = None,
     stop_event: threading.Event | None = None,
+    shelf_checker: ShelfChecker | None = None,
+    shelf_references: dict[UUID, ShelfReferenceBundle] | None = None,
+    privacy_filter: PrivacyFilter | None = None,
+    alert_snapshot_dir: Path | None = None,
 ) -> WorkerMetrics:
-    """Execute VideoSource -> Detector -> Tracker -> Analytics -> EventBuffer/Heartbeat."""
+    """Execute VideoSource -> Detector -> Tracker -> Analytics/Shelf -> EventBuffer/Heartbeat."""
     proc = psutil.Process(os.getpid())
     detector.warmup()
     source.open()
@@ -155,6 +196,11 @@ def run_worker_loop(
         stitch_radius_norm=0.06,
         max_dwell_sec=1800.0,
     )
+    blurrer: PrivacyFilter = privacy_filter or PersonBlurFilter()
+    shelf_zones = [z for z in config.zones if z.zone_type == "shelf"]
+    shelf_interval_ms = max(1, int(config.shelf_check_interval_sec)) * 1000
+    last_shelf_pts_ms: int | None = None
+    refs_map = shelf_references or {}
 
     inference_ms: list[float] = []
     frames_processed = 0
@@ -238,6 +284,52 @@ def run_worker_loop(
                     )
 
             _enqueue_dwells(dwells.update(tracks, config.zones, frame.pts_ms))
+
+            if (
+                shelf_checker is not None
+                and event_buffer is not None
+                and shelf_zones
+                and (last_shelf_pts_ms is None or (frame.pts_ms - last_shelf_pts_ms) >= shelf_interval_ms)
+            ):
+                last_shelf_pts_ms = frame.pts_ms
+                person_boxes = [d.bbox_norm for d in dets]
+                for sz in shelf_zones:
+                    ref_bundle = refs_map.get(
+                        sz.zone_id,
+                        ShelfReferenceBundle(
+                            zone_id=sz.zone_id,
+                            full_image_bgr=None,
+                            empty_image_bgr=None,
+                        ),
+                    )
+                    shelf_res = shelf_checker.evaluate(frame, sz, ref_bundle, person_boxes)
+                    snap_url: str | None = None
+                    if (
+                        config.save_blurred_alert_snapshots
+                        and alert_snapshot_dir is not None
+                        and shelf_res.state in (ShelfState.LOW, ShelfState.EMPTY)
+                    ):
+                        # Mandatory person-blurring BEFORE writing any alert crop to disk.
+                        blurred_img = blurrer.blur_persons(frame, person_boxes)
+                        ok, encoded = cv2.imencode(".png", blurred_img)
+                        if ok:
+                            ts_slug = shelf_res.observed_at_utc.strftime("%Y%m%dT%H%M%S%fZ")
+                            fname = f"{sz.zone_id}_{ts_slug}.png"
+                            out_dir = alert_snapshot_dir / str(config.store_id)
+                            out_dir.mkdir(parents=True, exist_ok=True)
+                            target = out_dir / fname
+                            tmp_file = out_dir / f".{fname}.tmp"
+                            tmp_file.write_bytes(encoded.tobytes())
+                            os.replace(tmp_file, target)
+                            snap_url = f"/api/v1/media/alerts/{fname}"
+                    event_buffer.enqueue(
+                        _shelf_obs_to_envelope(
+                            config=config,
+                            result=shelf_res,
+                            source_clock_type=frame.source_clock_type,
+                            blurred_snapshot_path=snap_url,
+                        )
+                    )
 
             if frames_processed % max(heartbeat_every_frames, 1) == 0:
                 if shipper is not None:
@@ -333,6 +425,8 @@ def main(argv: list[str] | None = None) -> int:
             inter_op_num_threads=1,
         )
         tracker = ByteTrackAdapter()
+        shelf_refs = client.fetch_shelf_references(cfg)
+        alert_dir = Path(os.environ.get("MEDIA_ROOT", "/data/media")) / "alerts"
         metrics = run_worker_loop(
             config=cfg,
             source=source,
@@ -344,6 +438,10 @@ def main(argv: list[str] | None = None) -> int:
             event_buffer=event_buffer,
             shipper=shipper,
             stop_event=stop_event,
+            shelf_checker=ReferenceCompareV1(),
+            shelf_references=shelf_refs,
+            privacy_filter=PersonBlurFilter(),
+            alert_snapshot_dir=alert_dir,
         )
         print(
             f"Worker finished camera={metrics.camera_id} fps={metrics.processing_fps:.2f} "
