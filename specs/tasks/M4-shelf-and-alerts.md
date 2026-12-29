@@ -142,7 +142,7 @@ Before starting **M5 — Sales Import & Dashboard**:
 - [x] Explicit statement of Shelf v1 lighting/camera-move caveats and unmeasured real-store recall/precision metrics included.
 - [x] Plain-English summary (≤5 lines) + 1–3 key code spots (`path:start-end`) shared for human review.
 - [x] Exact local run commands provided.
-- [ ] **HARD STOP:** Wait for explicit human approval before starting M5.
+- [x] **HARD STOP:** Wait for explicit human approval before starting M5.
 
 ## 6. Observed Verification Results (2026-12-29)
 
