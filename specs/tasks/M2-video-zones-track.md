@@ -155,7 +155,7 @@ Before starting **M3 — Visitor Counting & Dwell**:
 - [x] Explicit note confirming raw video is never saved, snapshot blurring is mandatory, demo camera snapshots are watermarked synthetic frames, and visit/dwell events & shelf alerts are **not yet wired** (M3/M4).
 - [x] Plain-English summary (≤5 lines) + 1–3 key code spots (`path:start-end`) shared for human review.
 - [x] Exact local run commands provided.
-- [ ] **HARD STOP:** Wait for explicit human approval before starting M3.
+- [x] **HARD STOP:** Wait for explicit human approval before starting M3.
 
 ## 6. Observed Verification & CPU Throughput Comparison (2026-12-29)
 
