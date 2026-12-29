@@ -60,6 +60,34 @@ services:
       backend:
         condition: service_healthy
 
+  vision:
+    profiles: ["vision"]
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.vision
+    env_file:
+      - ../.env
+    environment:
+      INGEST_API_KEY: ${INGEST_API_KEY}
+    volumes:
+      - media_data:/data/media
+      - ../models:/app/models:ro
+      - ../local_clips:/app/local_clips:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+    command:
+      [
+        "--camera-id",
+        "${VISION_CAMERA_ID:-00000000-0000-0000-0000-000000000000}",
+        "--api-url",
+        "http://backend:8000",
+        "--model-path",
+        "/app/models/yolox_tiny.onnx",
+        "--intra-op-threads",
+        "4",
+      ]
+
 volumes:
   pg_data:
   media_data:

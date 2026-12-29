@@ -24,6 +24,7 @@ ShelfSense requires permissive, commercially usable licences for **both source c
 | Model | Role | Source URL | Code Licence | Weight Licence | SHA-256 | Status | Verified Date | Notes |
 |---|---|---|---|---|---|---|---|---|
 | `YOLOX-S` | Person detector (Milestone 0 default) | https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_s.onnx | Apache-2.0 (verified `LICENSE`) | Apache-2.0 (Megvii official release `0.1.1rc0`) | `C5C2D13E59AE883E6AF3B45DAEA64AF4833A4951C92D116EC270D9DDBE998063` | `Approved` | 2026-12-29 | 35,858,002 B; ONNX input `[1,3,640,640]`, output `[1,8400,85]`; COCO-pretrained |
+| `YOLOX-Tiny` | Fast CPU person detector (Milestone 2 throughput option) | https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_tiny.onnx | Apache-2.0 (verified `LICENSE`) | Apache-2.0 (Megvii official release `0.1.1rc0`) | `427CC366D34E27FF7A03E2899B5E3671425C262EA2291F88BB942BC1CC70B0F7` | `Approved` | 2026-12-29 | 20,219,662 B; ONNX input `[1,3,416,416]`, output `[1,3549,85]`; COCO-pretrained |
 | `YOLOX-Nano` | Lightweight CPU person detector candidate | TBD (Megvii-BaseDetection/YOLOX) | Apache-2.0 (expected) | Verify release asset | TBD | `Planned — verify before install` | — | Lower accuracy than YOLOX-S; benchmark on target CPU |
 | `RT-DETR-R18` / `RT-DETRv2-R18` | Crowd-accuracy swap candidate | TBD (PaddleDetection / HuggingFace PekingU) | Apache-2.0 (expected) | Verify model card | TBD | `Planned — verify before install` | — | Do **not** pull from `ultralytics` |
 | `ByteTrack` (in-repo port) | Multi-object tracker | https://github.com/FoundationVision/ByteTrack (algorithm) | MIT (verified `LICENSE`) | N/A (algorithmic) | N/A | `Approved` | 2026-12-29 | Pure motion/IoU via `numpy` + `scipy`; zero ReID; ephemeral `track_session_id` |
@@ -50,7 +51,8 @@ ShelfSense requires permissive, commercially usable licences for **both source c
 | `pg8000` | `/backend` | BSD-3-Clause | `1.31.8` | `Approved` | 2026-12-29 | Pure-permissive sync Postgres driver (`scramp` MIT-0, `asn1crypto` MIT) |
 | `pydantic-settings` | `/backend` | MIT | `2.16.4` | `Approved` | 2026-12-29 | `python-dotenv` BSD-3-Clause |
 | `argon2-cffi` | `/backend` | MIT | `25.1.0` | `Approved` | 2026-12-29 | Password hashing (`Argon2id`); `argon2-cffi-bindings` MIT, `cffi` MIT-0 |
-| `httpx` | `/backend` (dev) | BSD-3-Clause | `0.29.0` | `Approved` | 2026-12-29 | FastAPI test client (`certifi` MPL-2.0 CA bundle, `idna`/`httpcore` BSD-3-Clause) |
+| `httpx` | `/vision`, `/backend` (dev) | BSD-3-Clause | `0.29.0` | `Approved` | 2026-12-29 | Worker config/heartbeat client + FastAPI test client (`certifi` MPL-2.0 CA bundle, `idna`/`httpcore` BSD-3-Clause) |
+| `python-multipart` | `/backend` | Apache-2.0 | `0.0.37` | `Approved` | 2026-12-29 | Multipart still-frame snapshot uploads |
 | `pytest-asyncio` | `/backend` (dev) | Apache-2.0 | `1.5.0` | `Approved` | 2026-12-29 | Dev/test async plugin |
 | `pytest` | `/tests` | MIT | `9.2.0` | `Approved` | 2026-12-29 | Dev/test dependency |
 

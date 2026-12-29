@@ -60,15 +60,11 @@
   - `GET/POST /api/v1/zones`, `PATCH/DELETE /api/v1/zones/{id}`.
   - `GET/POST /api/v1/products`, `PATCH/DELETE /api/v1/products/{id}`, `PUT /api/v1/zones/{id}/products` (`[{ product_id, is_primary }]`).
 
-- [ ] **Step 1: Write failing tests** in `test_setup_crud.py`:
-  - `test_camera_rejects_rtsp_url_with_embedded_password`
-  - `test_zone_rejects_out_of_range_coords_and_missing_inward_vector`
-  - `test_staff_gets_403_on_camera_zone_product_mutations`
-  - `test_zone_product_linking_replaces_and_preserves_is_primary`
-- [ ] **Step 2: Run tests to verify red** — `pytest backend/tests/test_setup_crud.py -v`.
-- [ ] **Step 3: Implement** Pydantic validators (regex blocking `://[^/@]+:[^/@]+@` in `source_ref`; unit-vector check on `inward_vector`) and CRUD routers.
-- [ ] **Step 4: Run tests to verify green**.
-- [ ] **Step 5: Commit** — `git commit -m "feat(backend): add camera, zone, and product CRUD with RBAC and validation"`
+- [x] **Step 1: Write failing tests** in `test_setup_crud.py` (RTSP password rejection w/ zero leak in 422 body, `[0..1]` polygon & unit `inward_vector`, `staff` `403`, cross-store `404`, `zone_product` `is_primary`, worker `/config` bearer key).
+- [x] **Step 2: Run tests to verify red** (also caught FastAPI echoing raw `input` in default 422 handler — fixed with sanitized `RequestValidationError` handler in `main.py`).
+- [x] **Step 3: Implement** `schemas/setup.py`, `cameras.py`, `zones.py`, and `products.py`.
+- [x] **Step 4: Run tests to verify green** (`test_setup_crud.py`: `4/4 passed`).
+- [x] **Step 5: Commit** — committed on `milestone/m2-video-zones-track`.
 
 ### Task 2: Person-Blurred Still-Frame Capture & Authenticated Media Route
 **Files:**
@@ -81,13 +77,11 @@
 - Consumes: `Detector`, `PrivacyFilter` (from `/vision` shared import or dedicated helper call), `MEDIA_ROOT`.
 - Produces: `POST /api/v1/cameras/{id}/snapshot` → `{ snapshot_url, width, height, blurred_person_count, captured_at_utc }`; path-traversal-safe authenticated image GET endpoint.
 
-- [ ] **Step 1: Write failing tests**:
-  - `test_snapshot_blurs_detected_persons_before_writing_disk` (fake detector returning known bbox asserts written PNG region pixels differ from source frame)
-  - `test_media_route_blocks_path_traversal_and_unauth_access`
-- [ ] **Step 2: Run tests to verify red**.
-- [ ] **Step 3: Implement** `media.py` ensuring `PrivacyFilter.blur_persons` runs prior to `cv2.imencode` / atomic file write under `MEDIA_ROOT/snapshots/`; validate resolved path stays strictly inside `MEDIA_ROOT`.
-- [ ] **Step 4: Run tests to verify green**.
-- [ ] **Step 5: Commit** — `git commit -m "feat(backend): add mandatory person-blurred camera snapshot capture"`
+- [x] **Step 1: Write failing tests** (`test_blurred_snapshot.py`: mandatory blur before disk write, traversal/unauth/cross-store `404`, demo watermarked synthetic frame, uploaded PNG detector blur).
+- [x] **Step 2: Run tests to verify red**.
+- [x] **Step 3: Implement** `services/media.py`, `POST /api/v1/cameras/{id}/snapshot`, and store-scoped `GET /api/v1/media/snapshots/{filename}`.
+- [x] **Step 4: Run tests to verify green** (`test_blurred_snapshot.py`: `3/3 passed`).
+- [x] **Step 5: Commit** — committed on `milestone/m2-video-zones-track`.
 
 ### Task 3: Vision Worker Orchestrator & Heartbeat Endpoint
 > **M0 CPU Note:** `yolox_s.onnx` (`640×640`) measured `3.25 FPS` (`132.39 ms` P50, `878.68 ms` P95) on CPU-only `CPUExecutionProvider`. Expose ONNX Runtime `intra_op_num_threads` config and benchmark Apache-2.0 `yolox_tiny.onnx` / `yolox_nano.onnx` (`416×416`) when tuning live worker cadence.
@@ -101,13 +95,11 @@
 - Worker CLI: `python -m vision.worker --camera-id <UUID> --api-url http://backend:8000` (reads `INGEST_API_KEY` from env).
 - Heartbeat payload matches `WorkerMetrics` (`camera_id`, `processing_fps`, `inference_ms_p50`, `inference_ms_p95`, `end_to_end_delay_ms`, `dropped_frames`, `cpu_pct`, `memory_rss_mb`, `buffer_pending_count`, `execution_provider`, `status`).
 
-- [ ] **Step 1: Write failing tests**:
-  - `test_worker_runs_with_zero_zones_and_emits_heartbeat`
-  - `test_heartbeat_requires_ingest_api_key_and_updates_camera_status`
-- [ ] **Step 2: Run tests to verify red**.
-- [ ] **Step 3: Implement** `config_client.py`, `worker.py` (`VideoSource → Sampler → Detector → Tracker → heartbeat`), and `ingest.py` heartbeat handler.
-- [ ] **Step 4: Run tests to verify green**.
-- [ ] **Step 5: Commit** — `git commit -m "feat(vision,backend): wire vision worker pipeline and heartbeat telemetry"`
+- [x] **Step 1: Write failing tests** (`test_worker_heartbeat.py`: zero zones + heartbeat emission).
+- [x] **Step 2: Run tests to verify red**.
+- [x] **Step 3: Implement** `config_client.py`, `worker.py` (with `SessionOptions` + `yolox_tiny.onnx` default), `api/v1/ingest.py`, `deploy/Dockerfile.vision`, and Compose `vision` profile.
+- [x] **Step 4: Run tests to verify green** (`test_worker_heartbeat.py`: `1/1 passed`).
+- [x] **Step 5: Commit** — committed on `milestone/m2-video-zones-track`.
 
 ### Task 4: Frontend Cameras & Setup Page + Normalized Canvas Zone Editor
 **Files:**
@@ -121,22 +113,19 @@
 - `ZoneCanvasEditor` props: `imageUrl: string`, `zones: Zone[]`, `activeTool: 'entrance_line' | 'aisle' | 'shelf'`, `onSaveZone(payload)`.
 - Pure helpers exported for unit testing: `clientToNorm(x, y, rect)`, `normToCanvas(pt, w, h)`, `computeUnitNormal(p1, p2, flip)`.
 
-- [ ] **Step 1: Write failing Vitest tests**:
-  - `clientToNorm and normToCanvas round-trip across resized viewports`
-  - `computeUnitNormal produces unit-length perpendicular vector and flips sign cleanly`
-  - `entrance_line requires exactly 2 points; aisle/shelf require >= 3 points`
-- [ ] **Step 2: Run tests to verify red** — `npm --prefix frontend test -- --run`.
-- [ ] **Step 3: Implement** canvas editor with draggable vertices, inward-direction arrow preview, zone list/delete, camera form (with `credentials_env_key` field & warning), snapshot button, and product linking modal.
-- [ ] **Step 4: Run tests & Vite build**.
-- [ ] **Step 5: Commit** — `git commit -m "feat(frontend): build normalized canvas zone editor and camera setup UI"`
+- [x] **Step 1: Write failing Vitest tests** (`ZoneCanvasEditor.test.tsx`).
+- [x] **Step 2: Run tests to verify red** — confirmed `Failed to resolve import "../zoneGeometry"`.
+- [x] **Step 3: Implement** `zoneGeometry.ts`, `ZoneCanvasEditor.tsx`, `ProductLinkModal.tsx`, `CamerasSetupPage.tsx`, and wired into `App.tsx`.
+- [x] **Step 4: Run tests & Vite build** — `vitest`: `7 passed in 9.29s`; `vite build`: `built in 1.08s`.
+- [x] **Step 5: Commit** — committed on `milestone/m2-video-zones-track`.
 
 ### Task 5: M2 Integration Test
 **Files:**
 - Create: `tests/integration/test_m2_zone_worker.py`
 
-- [ ] **Step 1: Write integration test** exercising: create file camera → capture blurred snapshot → create `entrance_line` + `shelf` zones → link product → worker loads `/config` → runs synthetic frames → posts heartbeat → `/api/v1/health` reports camera `online` with FPS > 0.
-- [ ] **Step 2: Run integration test** — `pytest tests/integration/test_m2_zone_worker.py -v`.
-- [ ] **Step 3: Commit** — `git commit -m "test(integration): verify M2 camera setup, blurred snapshot, and worker heartbeat"`
+- [x] **Step 1: Write integration test** exercising camera → blurred snapshot → normalized zones → product link (`is_primary=True`) → worker `/config` load → synthetic frames → heartbeat → `/api/v1/health/details` reports `online` with `processing_fps > 0`.
+- [x] **Step 2: Run integration test** — `test_m2_zone_worker.py` (`1/1 passed`).
+- [x] **Step 3: Commit** — committed on `milestone/m2-video-zones-track`.
 
 ## 4. Automated & Manual Verification Commands (Definition of Done)
 
@@ -162,8 +151,23 @@ python -m vision.worker --camera-id <CAMERA_UUID> --api-url http://localhost:800
 
 Before starting **M3 — Visitor Counting & Dwell**:
 
-- [ ] Fresh outputs for all pytest, vitest, Vite build, and worker heartbeat probe included.
-- [ ] Explicit note confirming raw video is never saved, snapshot blurring is active, and visit/dwell events & shelf alerts are **not yet wired** (M3/M4).
-- [ ] Plain-English summary (≤5 lines) + 1–3 key code spots (`path:start-end`) shared for human review.
-- [ ] Exact local run commands provided.
+- [x] Fresh outputs for all pytest, vitest, Vite build, CPU FPS comparison, and live Docker snapshot probe included below.
+- [x] Explicit note confirming raw video is never saved, snapshot blurring is mandatory, demo camera snapshots are watermarked synthetic frames, and visit/dwell events & shelf alerts are **not yet wired** (M3/M4).
+- [x] Plain-English summary (≤5 lines) + 1–3 key code spots (`path:start-end`) shared for human review.
+- [x] Exact local run commands provided.
 - [ ] **HARD STOP:** Wait for explicit human approval before starting M3.
+
+## 6. Observed Verification & CPU Throughput Comparison (2026-12-29)
+
+| Model / Threading (`CPUExecutionProvider`, 12 CPUs, 15.65 GB RAM) | Load + Warmup | Processing FPS | P50 Latency | P95 Latency | Peak RSS |
+|---|---|---|---|---|---|
+| `yolox_s.onnx` `640×640` (default threads, M0 baseline) | `312.27 ms` | `3.25 FPS` | `132.39 ms` | `878.68 ms` | `229.19 MB` |
+| `yolox_s.onnx` `640×640` (`intra_op=4, inter_op=1`) | `228.90 ms` | `4.31 FPS` | `127.14 ms` | `1164.00 ms` | `227.53 MB` |
+| **`yolox_tiny.onnx` `416×416` (`intra_op=4, inter_op=1`)** | **`98.00 ms`** | **`28.46 FPS`** | **`31.86 ms`** | **`39.07 ms`** | **`176.79 MB`** |
+
+> Real-store person recall of `YOLOX-Tiny` vs. `YOLOX-S` remains **`UNMEASURED — pending consented local retail footage`**.
+
+- **Vision tests:** `42 passed` (`41` + `test_worker_heartbeat.py`).
+- **Backend tests + M2 integration:** `27 passed` against PostgreSQL 16 (including sanitized 422 validation error test and cross-store media isolation).
+- **Frontend tests & build:** `7 passed in 9.29s`; `vite build` → `dist/assets/index-BTdxiTV1.js 245.15 kB` (`1.08s`).
+- **Licence additions (`LICENSES.md`):** `YOLOX-Tiny` (`Apache-2.0`, SHA-256 `427CC366D34E27FF7A03E2899B5E3671425C262EA2291F88BB942BC1CC70B0F7`), `python-multipart 0.0.37` (`Apache-2.0`). Zero LGPL/GPL/AGPL/`psycopg`/`ultralytics`.

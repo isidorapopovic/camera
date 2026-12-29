@@ -1,28 +1,39 @@
 from __future__ import annotations
 
-from fastapi import Depends, FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
-from backend.api.v1 import auth, health, stores
-from backend.auth.dependencies import require_ingest_key
+from backend.api.v1 import auth, cameras, health, ingest, media, products, stores, zones
 from backend.config import get_settings
-from backend.logging import configure_logging
+from backend.logging import configure_logging, redact_secrets
 
 
 def create_app() -> FastAPI:
     settings = get_settings()
-    configure_logging(
-        level=settings.log_level,
-        secrets=[
-            settings.postgres_password,
-            settings.session_secret,
-            settings.ingest_api_key,
-            settings.demo_seed_owner_password,
-            settings.demo_seed_staff_password,
-        ],
-    )
+    secret_values = [
+        settings.postgres_password,
+        settings.session_secret,
+        settings.ingest_api_key,
+        settings.demo_seed_owner_password,
+        settings.demo_seed_staff_password,
+    ]
+    configure_logging(level=settings.log_level, secrets=secret_values)
 
     app = FastAPI(title="ShelfSense API", version=settings.app_version)
+
+    @app.exception_handler(RequestValidationError)
+    async def sanitized_validation_handler(_request: Request, exc: RequestValidationError) -> JSONResponse:
+        sanitized = []
+        for err in exc.errors():
+            clean = {
+                "loc": err.get("loc"),
+                "msg": redact_secrets(str(err.get("msg", "Invalid input")), secret_values),
+                "type": err.get("type"),
+            }
+            sanitized.append(clean)
+        return JSONResponse(status_code=422, content={"detail": sanitized})
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,
@@ -34,10 +45,11 @@ def create_app() -> FastAPI:
     app.include_router(health.router, prefix="/api/v1")
     app.include_router(auth.router, prefix="/api/v1")
     app.include_router(stores.router, prefix="/api/v1")
-
-    @app.post("/api/v1/ingest/ping", tags=["ingest"])
-    def ingest_ping(_: None = Depends(require_ingest_key)) -> dict[str, bool]:
-        return {"ok": True}
+    app.include_router(cameras.router, prefix="/api/v1")
+    app.include_router(zones.router, prefix="/api/v1")
+    app.include_router(products.router, prefix="/api/v1")
+    app.include_router(media.router, prefix="/api/v1")
+    app.include_router(ingest.router, prefix="/api/v1")
 
     return app
 

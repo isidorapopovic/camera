@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type StoreProfile, type UserProfile } from "./api/client";
 import { Layout, NAV_ITEMS, type NavKey } from "./components/Layout";
+import { CamerasSetupPage } from "./pages/CamerasSetupPage";
 import { LoginPage } from "./pages/LoginPage";
 import { PlaceholderPage } from "./pages/PlaceholderPage";
 
@@ -66,12 +67,16 @@ export default function App() {
       onSelectNav={setActiveNav}
       onLogout={handleLogout}
     >
-      <PlaceholderPage
-        title={currentItem.label}
-        milestone={currentItem.milestone}
-        description={currentItem.description}
-        store={store}
-      />
+      {activeNav === "cameras" ? (
+        <CamerasSetupPage role={user.role} />
+      ) : (
+        <PlaceholderPage
+          title={currentItem.label}
+          milestone={currentItem.milestone}
+          description={currentItem.description}
+          store={store}
+        />
+      )}
     </Layout>
   );
 }
