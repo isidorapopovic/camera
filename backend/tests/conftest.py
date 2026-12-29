@@ -112,6 +112,7 @@ def clean_db(db_engine: Engine) -> Generator[Session, None, None]:
         "shelf_observation",
         "dwell_event",
         "visit_event",
+        "shelf_hysteresis_state",
         "shelf_reference",
         "zone_product",
         "product",
