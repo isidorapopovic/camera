@@ -10,6 +10,7 @@ from typing import Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
+from fastapi import HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -46,12 +47,18 @@ def resolve_date_range_utc(
 ) -> tuple[date, date, datetime, datetime]:
     tz = ZoneInfo(store_tz_name)
     today_local = datetime.now(tz=timezone.utc).astimezone(tz).date()
-    to_d = date.fromisoformat(to_str) if to_str else today_local
-    from_d = date.fromisoformat(from_str) if from_str else (to_d - timedelta(days=29))
-    if from_d > to_d:
-        from_d, to_d = to_d, from_d
-    start_local = datetime.combine(from_d, time.min, tzinfo=tz)
-    end_local = datetime.combine(to_d + timedelta(days=1), time.min, tzinfo=tz)
+    try:
+        to_d = date.fromisoformat(to_str) if to_str else today_local
+        from_d = date.fromisoformat(from_str) if from_str else (to_d - timedelta(days=29))
+        if from_d > to_d:
+            from_d, to_d = to_d, from_d
+        start_local = datetime.combine(from_d, time.min, tzinfo=tz)
+        end_local = datetime.combine(to_d + timedelta(days=1), time.min, tzinfo=tz)
+    except (ValueError, OverflowError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Invalid date range; expected YYYY-MM-DD",
+        ) from exc
     return from_d, to_d, start_local.astimezone(timezone.utc), end_local.astimezone(timezone.utc)
 
 
@@ -436,15 +443,16 @@ def query_sales_comparison(
 
 
 def escape_csv_cell(value: object) -> str:
-    """Neutralize spreadsheet formula injection on text cells."""
+    """Neutralize spreadsheet formula injection on text cells (including leading whitespace)."""
     if value is None:
         return ""
     s = str(value)
-    if s and s[0] in ("=", "+", "@", "\t", "\r"):
+    stripped = s.lstrip(" ")
+    if stripped and stripped[0] in ("=", "+", "@", "\t", "\r"):
         return "'" + s
-    if s.startswith("-"):
+    if stripped.startswith("-"):
         try:
-            Decimal(s)
+            Decimal(stripped)
             return s
         except Exception:
             return "'" + s

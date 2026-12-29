@@ -56,10 +56,12 @@ def decide_promotion_suggestion(
     db: Session = Depends(get_db),
 ) -> dict:
     row = db.execute(
-        select(PromotionSuggestion).where(
+        select(PromotionSuggestion)
+        .where(
             PromotionSuggestion.id == suggestion_id,
             PromotionSuggestion.store_id == user.store_id,
         )
+        .with_for_update()
     ).scalar_one_or_none()
     if row is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Promotion suggestion not found")

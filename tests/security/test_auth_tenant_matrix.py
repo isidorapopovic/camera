@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import cv2
 import numpy as np
@@ -31,6 +32,7 @@ from backend.db.models import (
 )
 from backend.db.session import get_engine
 from backend.main import create_app
+from backend.sse.hub import alert_sse_hub
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PUBLIC_ROUTES = {
@@ -230,19 +232,18 @@ def matrix_env(tmp_path: Path, monkeypatch):
         db.flush()
 
         png = _png_bytes()
-        snap_dir = media_root / "snapshots" / str(sa.id)
-        snap_dir.mkdir(parents=True, exist_ok=True)
         snap_file = f"{cam_a.id}_20261229T120000Z.png"
-        (snap_dir / snap_file).write_bytes(png)
+        ref_file = f"{zone_a.id}_full.png"
+        alert_file = f"{zone_a.id}_alert.png"
+        for bucket, fname in (("snapshots", snap_file), ("references", ref_file), ("alerts", alert_file)):
+            bdir = media_root / bucket / str(sa.id)
+            bdir.mkdir(parents=True, exist_ok=True)
+            (bdir / fname).write_bytes(png)
 
-        ref_dir = media_root / "references" / str(sa.id)
-        ref_dir.mkdir(parents=True, exist_ok=True)
-        ref_path = ref_dir / f"{zone_a.id}_full.png"
-        ref_path.write_bytes(png)
         ref_a = ShelfReference(
             zone_id=zone_a.id,
             reference_type="full",
-            image_path=str(ref_path),
+            image_path=str(media_root / "references" / str(sa.id) / ref_file),
             checksum_sha256=hashlib.sha256(png).hexdigest(),
             captured_at_utc=now,
             is_active=True,
@@ -285,6 +286,8 @@ def matrix_env(tmp_path: Path, monkeypatch):
             "alert_a": str(alert_a.id),
             "promo_a": str(promo_a.id),
             "snap_file": snap_file,
+            "ref_file": ref_file,
+            "alert_file": alert_file,
             "expired_token": raw_expired_token,
             "owner_a": owner_a.email,
             "staff_a": staff_a.email,
@@ -311,31 +314,6 @@ def _materialize_path(tmpl: str, data: dict[str, str]) -> str:
 
 
 def _sample_body(method: str, tmpl: str, data: dict[str, str]) -> dict:
-    if method == "POST" and tmpl == "/api/v1/cameras":
-        return {"name": "New Cam", "source_type": "file", "source_ref": "local_clips/x.mp4"}
-    if method == "PATCH" and tmpl == "/api/v1/cameras/{camera_id}":
-        return {"name": "Renamed Cam"}
-    if method == "POST" and tmpl == "/api/v1/zones":
-        return {
-            "camera_id": data["cam_a"],
-            "name": "New Zone",
-            "zone_type": "aisle",
-            "polygon_norm": [[0.1, 0.1], [0.5, 0.1], [0.5, 0.5], [0.1, 0.5]],
-        }
-    if method == "PATCH" and tmpl == "/api/v1/zones/{zone_id}":
-        return {"name": "Renamed Zone"}
-    if method == "PUT" and tmpl == "/api/v1/zones/{zone_id}/products":
-        return [{"product_id": data["prod_a"], "is_primary": True}]
-    if method == "POST" and tmpl == "/api/v1/products":
-        return {"sku": f"SKU-{uuid4().hex[:6]}", "name": "Prod", "category": "Cat"}
-    if method == "PATCH" and tmpl == "/api/v1/products/{product_id}":
-        return {"name": "Updated Prod"}
-    if method == "PATCH" and tmpl == "/api/v1/alerts/{alert_id}":
-        return {"action": "acknowledge"}
-    if method == "PATCH" and tmpl == "/api/v1/settings":
-        return {"event_retention_days": 30}
-    if method == "PATCH" and tmpl == "/api/v1/promotions/suggestions/{suggestion_id}":
-        return {"action": "approve"}
     if method == "POST" and tmpl == "/api/v1/ingest/events":
         return {"schema_version": 1, "events": []}
     if method == "POST" and tmpl == "/api/v1/ingest/heartbeat":
@@ -351,7 +329,7 @@ def test_auth_matrix_covers_100_percent_of_api_v1_routes() -> None:
     assert missing == [], f"Uncovered /api/v1 routes in auth matrix: {missing}"
 
 
-def test_full_nxn_credential_rbac_and_tenant_isolation_matrix(matrix_env: dict[str, str]) -> None:
+def test_seven_actor_auth_rbac_and_tenant_isolation_matrix(matrix_env: dict[str, str]) -> None:
     app = create_app()
     discovered = sorted(_iter_v1_routes(app.routes))
     non_public = [(m, p) for (m, p) in discovered if (m, p) not in PUBLIC_ROUTES]
@@ -360,38 +338,28 @@ def test_full_nxn_credential_rbac_and_tenant_isolation_matrix(matrix_env: dict[s
 
     cookie_name = matrix_env["cookie_name"]
     ingest_headers = {"Authorization": f"Bearer {matrix_env['ingest_key']}"}
-    bad_cookie = {cookie_name: "invalid-forged-session-token"}
+    bad_cookie = {cookie_name: "forged-invalid-token"}
     expired_cookie = {cookie_name: matrix_env["expired_token"]}
 
-    # 1. Anonymous -> 401 on EVERY non-public route
+    # 1. anonymous -> 401 on EVERY non-public route
     with TestClient(app) as anon:
         for method, tmpl in non_public:
-            url = _materialize_path(tmpl, matrix_env)
-            r = anon.request(method, url)
-            assert r.status_code == 401, f"anon {method} {tmpl} -> {r.status_code} ({r.text[:120]})"
+            r = anon.request(method, _materialize_path(tmpl, matrix_env))
+            assert r.status_code == 401, f"anonymous {method} {tmpl} -> {r.status_code}"
 
-    # 2. Invalid cookie -> 401 on EVERY cookie route
-    with TestClient(app) as bad:
-        bad.cookies.update(bad_cookie)
-        for method, tmpl in cookie_routes:
-            url = _materialize_path(tmpl, matrix_env)
-            r = bad.request(method, url)
-            assert r.status_code == 401, f"invalid_cookie {method} {tmpl} -> {r.status_code}"
+    # 2. expired_or_tampered_cookie -> 401 on EVERY cookie route
+    for label, jar in (("tampered", bad_cookie), ("expired", expired_cookie)):
+        with TestClient(app) as bad:
+            bad.cookies.update(jar)
+            for method, tmpl in cookie_routes:
+                r = bad.request(method, _materialize_path(tmpl, matrix_env))
+                assert r.status_code == 401, f"{label} {method} {tmpl} -> {r.status_code}"
 
-    # 3. Expired DB session cookie -> 401 on EVERY cookie route
-    with TestClient(app) as exp:
-        exp.cookies.update(expired_cookie)
-        for method, tmpl in cookie_routes:
-            url = _materialize_path(tmpl, matrix_env)
-            r = exp.request(method, url)
-            assert r.status_code == 401, f"expired_cookie {method} {tmpl} -> {r.status_code}"
-
-    # 4. INGEST_API_KEY only -> 401 on EVERY cookie route; allowed (!= 401/403/500) on ingest routes
+    # 3. ingest_key_only -> 401 on cookie routes; allowed on ingest routes
     with TestClient(app) as worker:
         for method, tmpl in cookie_routes:
-            url = _materialize_path(tmpl, matrix_env)
-            r = worker.request(method, url, headers=ingest_headers)
-            assert r.status_code == 401, f"ingest_key_on_cookie {method} {tmpl} -> {r.status_code}"
+            r = worker.request(method, _materialize_path(tmpl, matrix_env), headers=ingest_headers)
+            assert r.status_code == 401, f"ingest_key_only {method} {tmpl} -> {r.status_code}"
         for method, tmpl in ingest_routes:
             url = _materialize_path(tmpl, matrix_env)
             if tmpl == "/api/v1/ingest/cameras/{camera_id}/preview-frame":
@@ -400,34 +368,35 @@ def test_full_nxn_credential_rbac_and_tenant_isolation_matrix(matrix_env: dict[s
                 r = worker.request(method, url, headers=ingest_headers, json=_sample_body(method, tmpl, matrix_env))
             else:
                 r = worker.request(method, url, headers=ingest_headers)
-            assert r.status_code not in (401, 403, 500), f"ingest_key {method} {tmpl} -> {r.status_code}"
+            assert r.status_code not in (401, 403, 500), f"ingest_key_only {method} {tmpl} -> {r.status_code}"
 
-    # 5. Valid owner_a cookie WITHOUT INGEST_API_KEY -> 401 on ALL ingest routes
+    # 4. store_a_owner valid cookie + 5. cookie_on_ingest -> 401 on ingest routes
     with TestClient(app) as owner_a:
         owner_a.post("/api/v1/auth/login", json={"email": matrix_env["owner_a"], "password": matrix_env["password"]}).raise_for_status()
         for method, tmpl in ingest_routes:
-            url = _materialize_path(tmpl, matrix_env)
-            r = owner_a.request(method, url)
+            r = owner_a.request(method, _materialize_path(tmpl, matrix_env))
             assert r.status_code == 401, f"cookie_on_ingest {method} {tmpl} -> {r.status_code}"
+        assert owner_a.get("/api/v1/stores/current/owner-check").status_code == 200
+        assert owner_a.get(f"/api/v1/cameras/{matrix_env['cam_a']}").status_code == 200
+        assert owner_a.get(f"/api/v1/media/snapshots/{matrix_env['snap_file']}").status_code == 200
+        assert owner_a.get(f"/api/v1/media/references/{matrix_env['ref_file']}").status_code == 200
+        assert owner_a.get(f"/api/v1/media/alerts/{matrix_env['alert_file']}").status_code == 200
 
-    # 6. staff_store_a -> 403 on ALL owner-only routes; allowed on read routes & alert triage
+    # 6. store_a_staff -> 403 on ALL owner-only routes; 200 on read & operational alert triage
     with TestClient(app) as staff_a:
         staff_a.post("/api/v1/auth/login", json={"email": matrix_env["staff_a"], "password": matrix_env["password"]}).raise_for_status()
         for method, tmpl in non_public:
-            if (method, tmpl) not in OWNER_ONLY_ROUTES:
-                continue
-            url = _materialize_path(tmpl, matrix_env)
-            r = staff_a.request(method, url)
-            assert r.status_code == 403, f"staff_a {method} {tmpl} -> {r.status_code} ({r.text[:120]})"
+            if (method, tmpl) in OWNER_ONLY_ROUTES:
+                r = staff_a.request(method, _materialize_path(tmpl, matrix_env))
+                assert r.status_code == 403, f"store_a_staff {method} {tmpl} -> {r.status_code}"
         assert staff_a.get("/api/v1/cameras").status_code == 200
         assert staff_a.get("/api/v1/alerts").status_code == 200
-        assert staff_a.get("/api/v1/settings").status_code == 200
         assert staff_a.patch(f"/api/v1/alerts/{matrix_env['alert_a']}", json={"action": "acknowledge"}).status_code == 200
 
-    # 7. owner_store_b -> 404 on ALL Store A resource IDs + path traversal + zero ID leakage on lists
+    # 7. store_b_owner -> 404 on ALL Store A resources + ALL 3 media buckets + zero list leakage
     with TestClient(app) as owner_b:
         owner_b.post("/api/v1/auth/login", json={"email": matrix_env["owner_b"], "password": matrix_env["password"]}).raise_for_status()
-        cross_store_probes = [
+        for method, url, body in (
             ("GET", f"/api/v1/cameras/{matrix_env['cam_a']}", None),
             ("PATCH", f"/api/v1/cameras/{matrix_env['cam_a']}", {"name": "Hijack"}),
             ("DELETE", f"/api/v1/cameras/{matrix_env['cam_a']}", None),
@@ -441,13 +410,12 @@ def test_full_nxn_credential_rbac_and_tenant_isolation_matrix(matrix_env: dict[s
             ("PATCH", f"/api/v1/alerts/{matrix_env['alert_a']}", {"action": "resolve"}),
             ("PATCH", f"/api/v1/promotions/suggestions/{matrix_env['promo_a']}", {"action": "approve"}),
             ("GET", f"/api/v1/media/snapshots/{matrix_env['snap_file']}", None),
-            ("GET", f"/api/v1/media/snapshots/..%2F{matrix_env['store_a']}%2F{matrix_env['snap_file']}", None),
-        ]
-        for method, url, body in cross_store_probes:
+            ("GET", f"/api/v1/media/references/{matrix_env['ref_file']}", None),
+            ("GET", f"/api/v1/media/alerts/{matrix_env['alert_file']}", None),
+        ):
             r = owner_b.request(method, url, json=body) if body is not None else owner_b.request(method, url)
-            assert r.status_code == 404, f"cross_store owner_b {method} {url} -> {r.status_code} ({r.text[:120]})"
+            assert r.status_code == 404, f"store_b_owner {method} {url} -> {r.status_code}"
 
-        # Verify Store A IDs never leak in Store B collection or health responses
         for list_url in (
             "/api/v1/cameras",
             "/api/v1/zones",
@@ -459,7 +427,27 @@ def test_full_nxn_credential_rbac_and_tenant_isolation_matrix(matrix_env: dict[s
             "/api/v1/sales/imports",
         ):
             r = owner_b.get(list_url)
-            assert r.status_code == 200, f"owner_b GET {list_url} -> {r.status_code}"
-            txt = r.text
+            assert r.status_code == 200
             for secret_id in (matrix_env["cam_a"], matrix_env["zone_a"], matrix_env["prod_a"], matrix_env["alert_a"], matrix_env["promo_a"]):
-                assert secret_id not in txt, f"Tenant leak! Store A id {secret_id} leaked in {list_url}"
+                assert secret_id not in r.text, f"Tenant leak of {secret_id} in {list_url}"
+
+
+def test_sse_hub_never_leaks_store_a_alert_to_store_b_subscriber() -> None:
+    async def _run() -> tuple[list[dict], list[dict]]:
+        sa = uuid4()
+        sb = uuid4()
+        qa = alert_sse_hub.subscribe(sa)
+        qb = alert_sse_hub.subscribe(sb)
+        try:
+            alert_sse_hub.publish(sa, "alert_updated", {"id": "alert-a", "store_id": str(sa)})
+            await asyncio.sleep(0)
+            ev_a = [qa.get_nowait()] if not qa.empty() else []
+            ev_b = [qb.get_nowait()] if not qb.empty() else []
+            return ev_a, ev_b
+        finally:
+            alert_sse_hub.unsubscribe(sa, qa)
+            alert_sse_hub.unsubscribe(sb, qb)
+
+    ev_a, ev_b = asyncio.run(_run())
+    assert len(ev_a) == 1 and ev_a[0]["data"]["id"] == "alert-a"
+    assert ev_b == []

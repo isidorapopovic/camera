@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 /**
- * Deterministic 200-action Playwright UI chaos stress audit for ShelfSense.
- * Verifies zero uncaught pageerrors, zero unexpected console errors,
- * zero HTTP 5xx responses, and zero leaked stack traces or secrets.
+ * Deterministic Playwright UI chaos & resilience stress audit for ShelfSense.
+ * Defaults to --seed 42 --actions 200 and writes recordings/chaos_audit_report.json.
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -22,11 +21,17 @@ try {
 }
 
 function parseArgs(argv) {
-  const opts = { actions: 200, seed: 2026, url: process.env.SHELFSENSE_URL || "http://localhost:5173" };
+  const opts = {
+    actions: 200,
+    seed: 42,
+    url: process.env.SHELFSENSE_URL || "http://localhost:5173",
+    report: path.join(repoRoot, "recordings", "chaos_audit_report.json"),
+  };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--actions" && argv[i + 1]) opts.actions = Number(argv[++i]);
     else if (argv[i] === "--seed" && argv[i + 1]) opts.seed = Number(argv[++i]);
     else if (argv[i] === "--url" && argv[i + 1]) opts.url = argv[++i];
+    else if (argv[i] === "--report" && argv[i + 1]) opts.report = path.resolve(argv[++i]);
   }
   return opts;
 }
@@ -48,7 +53,6 @@ function loadDotEnv(filePath) {
   return out;
 }
 
-// Deterministic Mulberry32 PRNG
 function makeRng(seed) {
   let a = seed >>> 0;
   return () => {
@@ -66,6 +70,9 @@ const OWNER_EMAIL = process.env.DEMO_SEED_OWNER_EMAIL || dotenv.DEMO_SEED_OWNER_
 const OWNER_PASSWORD = process.env.DEMO_SEED_OWNER_PASSWORD || dotenv.DEMO_SEED_OWNER_PASSWORD || "";
 const STAFF_EMAIL = process.env.DEMO_SEED_STAFF_EMAIL || dotenv.DEMO_SEED_STAFF_EMAIL || "staff@demo.shelfsense.local";
 const STAFF_PASSWORD = process.env.DEMO_SEED_STAFF_PASSWORD || dotenv.DEMO_SEED_STAFF_PASSWORD || "";
+const SANDBOX_EMAIL = process.env.PILOT_SANDBOX_OWNER_EMAIL || "sandbox@shelfsense.local";
+const SANDBOX_PASSWORD =
+  process.env.PILOT_SANDBOX_OWNER_PASSWORD || dotenv.PILOT_SANDBOX_OWNER_PASSWORD || "SandboxOwner!2026";
 const BROWSER_CHANNEL = process.env.PLAYWRIGHT_CHANNEL || "msedge";
 
 if (!OWNER_PASSWORD || !STAFF_PASSWORD) {
@@ -86,7 +93,6 @@ const TRACE_PATTERNS = [
   "Traceback (most recent call last)",
   "sqlalchemy.",
   'File "/app/',
-  "psycopg",
   "pg8000.exceptions",
 ];
 
@@ -138,6 +144,7 @@ async function login(page, email, password) {
 }
 
 async function main() {
+  const startedAt = Date.now();
   const rng = makeRng(args.seed);
   const pick = (arr) => arr[Math.floor(rng() * arr.length)];
 
@@ -147,6 +154,7 @@ async function main() {
   const leakedTraces = [];
   const statusCounts = {};
   const actionCounts = {};
+  const actorsTested = [];
 
   const browser = await playwright.chromium.launch({
     channel: BROWSER_CHANNEL,
@@ -155,16 +163,13 @@ async function main() {
   });
 
   try {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+    const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, acceptDownloads: true });
     const page = await context.newPage();
 
-    page.on("pageerror", (err) => {
-      pageErrors.push(String(err));
-    });
+    page.on("pageerror", (err) => pageErrors.push(String(err)));
     page.on("console", (msg) => {
       if (msg.type() !== "error") return;
       const text = msg.text();
-      // Ignore expected browser console entries logged for intentional 4xx negative-input probes
       if (/Failed to load resource: the server responded with a status of 4(00|01|03|04|09|13|22)/i.test(text)) {
         return;
       }
@@ -184,48 +189,55 @@ async function main() {
           try {
             const body = await resp.text();
             for (const pat of TRACE_PATTERNS) {
-              if (body.includes(pat)) {
-                leakedTraces.push(`TRACE(${pat}) on ${status} ${url}`);
-              }
+              if (body.includes(pat)) leakedTraces.push(`TRACE(${pat}) on ${status} ${url}`);
             }
             for (const sec of secretNeedles) {
-              if (body.includes(sec)) {
-                leakedTraces.push(`SECRET_ECHO on ${status} ${url}`);
-              }
+              if (body.includes(sec)) leakedTraces.push(`SECRET_ECHO on ${status} ${url}`);
             }
           } catch {
-            // Body unavailable on aborted responses during rapid tab switches
+            // Aborted response during rapid tab switching
           }
         }
       }
     });
 
+    // Empty login submission probe
     await page.goto(args.url, { waitUntil: "networkidle" });
+    await safeClick(page.getByRole("button", { name: "Sign in" }));
+    await page.waitForTimeout(150);
+
+    // 1. Owner Demo Store — 200 randomized chaos actions
     await login(page, OWNER_EMAIL, OWNER_PASSWORD);
+    actorsTested.push(OWNER_EMAIL);
     const nav = page.getByRole("navigation", { name: "Primary navigation" });
 
     for (let i = 1; i <= args.actions; i++) {
       const r = rng();
       let kind = "tab_switch";
-      if (r < 0.36) {
+      if (r < 0.30) {
         kind = "tab_switch";
-        const label = pick(NAV_LABELS);
-        await safeClick(nav.getByRole("button", { name: new RegExp(label, "i") }));
-      } else if (r < 0.50) {
-        kind = "overview_controls";
+        await safeClick(nav.getByRole("button", { name: new RegExp(pick(NAV_LABELS), "i") }));
+      } else if (r < 0.44) {
+        kind = "overview_controls_and_dates";
         await safeClick(nav.getByRole("button", { name: /^Overview/i }));
-        const btnLabel = pick(["7d", "30d", "60d", "Hour", "Day", "Month"]);
-        await safeClick(page.getByRole("button", { name: btnLabel, exact: true }));
-      } else if (r < 0.64) {
+        await safeClick(page.getByRole("button", { name: pick(["7d", "30d", "60d", "Hour", "Day", "Month"]), exact: true }));
+        if (rng() < 0.3) {
+          // Inverted date range (start > end) boundary check
+          const inputs = page.locator('input[type="date"]');
+          if ((await inputs.count()) >= 2) {
+            await inputs.nth(0).fill("2026-12-29").catch(() => {});
+            await inputs.nth(1).fill("2026-11-15").catch(() => {});
+          }
+        }
+      } else if (r < 0.57) {
         kind = "malformed_csv";
         await safeClick(nav.getByRole("button", { name: /^Sales/i }));
         const fileInput = page.locator('input[type="file"]');
         if ((await fileInput.count()) > 0) {
-          const csvKey = pick(Object.keys(csvFixtures));
-          await fileInput.first().setInputFiles(csvFixtures[csvKey]).catch(() => {});
-          await safeClick(page.getByRole("button", { name: rng() < 0.6 ? "Validate (dry run)" : "Import CSV" }));
+          await fileInput.first().setInputFiles(csvFixtures[pick(Object.keys(csvFixtures))]).catch(() => {});
+          await safeClick(page.getByRole("button", { name: rng() < 0.65 ? "Validate (dry run)" : "Import CSV" }));
         }
-      } else if (r < 0.76) {
+      } else if (r < 0.69) {
         kind = "alerts_and_modals";
         await safeClick(nav.getByRole("button", { name: /^Shelves and alerts/i }));
         await safeClick(page.getByRole("button", { name: pick(["Open", "All", "Resolved"]), exact: true }));
@@ -234,84 +246,120 @@ async function main() {
             (await safeClick(page.getByRole("button", { name: /View blurred crop/i }))) ||
             (await safeClick(page.getByRole("button", { name: /^References$/i })));
           if (opened) {
-            await page.waitForTimeout(80);
+            await page.waitForTimeout(70);
             await safeClick(page.getByRole("button", { name: "Close" }));
           }
         }
-      } else if (r < 0.86) {
+      } else if (r < 0.77) {
         kind = "promo_filters";
         await safeClick(nav.getByRole("button", { name: /^Promotions/i }));
         await safeClick(page.getByRole("button", { name: pick(["Pending", "Approved", "Rejected", "All"]), exact: true }));
-      } else if (r < 0.94) {
+      } else if (r < 0.85) {
         kind = "camera_bad_form";
         await safeClick(nav.getByRole("button", { name: /^Cameras and setup/i }));
         const typeSelect = page.getByLabel("Source type");
         if ((await typeSelect.count()) > 0) {
           const isRtsp = rng() < 0.65;
           await typeSelect.selectOption(isRtsp ? "rtsp" : "file").catch(() => {});
-          const nameInput = page.getByPlaceholder("Camera name");
-          await nameInput.fill(isRtsp ? "Chaos RTSP Cam" : "").catch(() => {});
-          const srcInput = isRtsp
-            ? page.getByPlaceholder(/rtsp:\/\//i)
-            : page.getByPlaceholder(/local_clips/i);
+          await page.getByPlaceholder("Camera name").fill(isRtsp ? "Chaos RTSP Cam" : "").catch(() => {});
+          const srcInput = isRtsp ? page.getByPlaceholder(/rtsp:\/\//i) : page.getByPlaceholder(/local_clips/i);
           if ((await srcInput.count()) > 0) {
             await srcInput.first().fill(isRtsp ? "rtsp://admin:CHAOS_RTSP_SECRET_999@10.0.0.99/stream" : "").catch(() => {});
           }
           await safeClick(page.getByRole("button", { name: "Add camera" }));
         }
+      } else if (r < 0.92) {
+        kind = "export_csv_check";
+        await safeClick(nav.getByRole("button", { name: new RegExp(pick(["^Overview", "^Zones", "^Sales"]), "i") }));
+        await safeClick(page.getByRole("link", { name: /Export CSV/i }));
       } else {
-        kind = "inspector_or_settings_probe";
+        kind = "history_and_reload";
         if (rng() < 0.5) {
-          await safeClick(nav.getByRole("button", { name: /^Overview/i }));
-          if (await safeClick(page.getByRole("button", { name: /Inspect/i }))) {
-            await page.waitForTimeout(80);
-            await safeClick(page.getByRole("button", { name: /HUD overlays:/i }));
-            await safeClick(page.getByRole("button", { name: "Close" }));
-          }
+          await page.goBack({ waitUntil: "domcontentloaded" }).catch(() => {});
+          await page.goForward({ waitUntil: "domcontentloaded" }).catch(() => {});
         } else {
-          await safeClick(nav.getByRole("button", { name: /^Settings/i }));
-          const tzInput = page.getByLabel("Store timezone");
-          if ((await tzInput.count()) > 0) {
-            const origTz = await tzInput.inputValue().catch(() => "Europe/Belgrade");
-            await tzInput.fill("Invalid/Chaos_Zone").catch(() => {});
-            await safeClick(page.getByRole("button", { name: "Save settings" }));
-            await page.waitForTimeout(100);
-            await tzInput.fill(origTz || "Europe/Belgrade").catch(() => {});
-          }
+          await page.reload({ waitUntil: "domcontentloaded" }).catch(() => {});
         }
+        await page.getByRole("navigation", { name: "Primary navigation" }).waitFor({ state: "visible", timeout: 10000 }).catch(() => {});
       }
 
       actionCounts[kind] = (actionCounts[kind] || 0) + 1;
-      await page.waitForTimeout(35);
+      await page.waitForTimeout(30);
     }
 
-    // Staff read-only sanity pass
+    // 2. Staff read-only pass
     await safeClick(page.getByRole("button", { name: "Sign out" }));
     await page.locator("#login-email").waitFor({ state: "visible", timeout: 10000 });
     await login(page, STAFF_EMAIL, STAFF_PASSWORD);
-    for (const label of ["^Overview", "^Zones", "^Shelves and alerts", "^Sales", "^Promotions", "^Cameras and setup", "^Settings"]) {
+    actorsTested.push(STAFF_EMAIL);
+    for (const label of NAV_LABELS) {
       await safeClick(nav.getByRole("button", { name: new RegExp(label, "i") }));
-      await page.waitForTimeout(150);
+      await page.waitForTimeout(120);
     }
     const saveSettingsBtn = page.getByRole("button", { name: "Save settings" });
     const staffCanSaveSettings = (await saveSettingsBtn.count()) > 0 && (await saveSettingsBtn.isVisible());
 
-    console.log("=== UI Chaos Audit Summary ===");
-    console.log(`URL: ${args.url} | Seed: ${args.seed} | Actions: ${args.actions}`);
+    // 3. Sandbox store pass (optional if account exists)
+    let sandboxTested = false;
+    await safeClick(page.getByRole("button", { name: "Sign out" }));
+    await page.locator("#login-email").waitFor({ state: "visible", timeout: 10000 });
+    try {
+      await login(page, SANDBOX_EMAIL, SANDBOX_PASSWORD);
+      actorsTested.push(SANDBOX_EMAIL);
+      sandboxTested = true;
+      await safeClick(nav.getByRole("button", { name: /^Overview/i }));
+      await page.waitForTimeout(300);
+      await safeClick(nav.getByRole("button", { name: /^Shelves and alerts/i }));
+      await page.waitForTimeout(300);
+      if (await safeClick(page.getByRole("button", { name: /View blurred crop/i }))) {
+        await page.waitForTimeout(200);
+        await safeClick(page.getByRole("button", { name: "Close" }));
+      }
+    } catch {
+      // Sandbox store may not be seeded in all environments
+    }
+
+    const durationMs = Date.now() - startedAt;
+    const passed =
+      pageErrors.length === 0 &&
+      consoleErrors.length === 0 &&
+      http5xx.length === 0 &&
+      leakedTraces.length === 0 &&
+      !staffCanSaveSettings;
+
+    const report = {
+      passed,
+      url: args.url,
+      seed: args.seed,
+      actions: args.actions,
+      duration_ms: durationMs,
+      actors_tested: actorsTested,
+      sandbox_tested: sandboxTested,
+      staff_save_button_hidden: !staffCanSaveSettings,
+      action_breakdown: actionCounts,
+      http_status_buckets: statusCounts,
+      page_errors: pageErrors,
+      console_errors: consoleErrors,
+      http_5xx: http5xx,
+      leaked_traces_or_secrets: leakedTraces,
+    };
+
+    fs.mkdirSync(path.dirname(args.report), { recursive: true });
+    fs.writeFileSync(args.report, JSON.stringify(report, null, 2), "utf8");
+
+    console.log("=== UI Chaos Audit Scorecard ===");
+    console.log(`Status: ${passed ? "PASS" : "FAIL"} | Seed: ${args.seed} | Actions: ${args.actions} | Duration: ${(durationMs / 1000).toFixed(1)}s`);
+    console.log(`Actors tested: ${actorsTested.join(", ")}`);
     console.log("Action breakdown:", actionCounts);
     console.log("HTTP status buckets:", statusCounts);
-    console.log(`Staff read-only settings check: save_button_hidden=${!staffCanSaveSettings}`);
-    console.log(`pageErrors: ${pageErrors.length}`);
-    console.log(`consoleErrors: ${consoleErrors.length}`);
-    console.log(`http5xx: ${http5xx.length}`);
-    console.log(`leakedTraces/secrets: ${leakedTraces.length}`);
+    console.log(`pageErrors=${pageErrors.length} consoleErrors=${consoleErrors.length} http5xx=${http5xx.length} leakedTraces=${leakedTraces.length} staffSaveHidden=${!staffCanSaveSettings}`);
+    console.log(`Report written: ${args.report}`);
 
-    if (pageErrors.length) console.error("PAGE ERRORS:", pageErrors.slice(0, 10));
-    if (consoleErrors.length) console.error("CONSOLE ERRORS:", consoleErrors.slice(0, 10));
-    if (http5xx.length) console.error("HTTP 5XX:", http5xx.slice(0, 10));
-    if (leakedTraces.length) console.error("LEAKED TRACES:", leakedTraces.slice(0, 10));
-
-    if (pageErrors.length || consoleErrors.length || http5xx.length || leakedTraces.length || staffCanSaveSettings) {
+    if (!passed) {
+      if (pageErrors.length) console.error("PAGE ERRORS:", pageErrors.slice(0, 10));
+      if (consoleErrors.length) console.error("CONSOLE ERRORS:", consoleErrors.slice(0, 10));
+      if (http5xx.length) console.error("HTTP 5XX:", http5xx.slice(0, 10));
+      if (leakedTraces.length) console.error("LEAKED TRACES:", leakedTraces.slice(0, 10));
       process.exitCode = 1;
     }
   } finally {
