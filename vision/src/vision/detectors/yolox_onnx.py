@@ -146,21 +146,39 @@ class YoloxOnnxDetector:
         model_path: str | Path,
         conf_threshold: float = 0.35,
         nms_threshold: float = 0.45,
-        input_size: tuple[int, int] = (640, 640),
+        input_size: tuple[int, int] | None = None,
         p6: bool = False,
+        intra_op_num_threads: int | None = None,
+        inter_op_num_threads: int = 1,
+        model_name: str | None = None,
     ) -> None:
         self._model_path = Path(model_path)
         self._conf_threshold = conf_threshold
         self._nms_threshold = nms_threshold
         self._input_size = input_size
         self._p6 = p6
+        self._intra_op_num_threads = intra_op_num_threads
+        self._inter_op_num_threads = inter_op_num_threads
+        self._model_name = model_name or self._model_path.stem
         self._session: ort.InferenceSession | None = None
         self._input_name: str = "images"
         self._execution_provider: str = "uninitialized"
 
     @property
     def name(self) -> str:
-        return "yolox_s_onnx"
+        return self._model_name
+
+    @property
+    def input_size(self) -> tuple[int, int]:
+        return self._input_size or (640, 640)
+
+    @property
+    def intra_op_num_threads(self) -> int | None:
+        return self._intra_op_num_threads
+
+    @property
+    def inter_op_num_threads(self) -> int:
+        return self._inter_op_num_threads
 
     @property
     def license_id(self) -> str:
@@ -179,9 +197,22 @@ class YoloxOnnxDetector:
             if "CUDAExecutionProvider" in available
             else ["CPUExecutionProvider"]
         )
-        sess = ort.InferenceSession(str(self._model_path), providers=providers)
+        sess_opts = ort.SessionOptions()
+        sess_opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        sess_opts.inter_op_num_threads = self._inter_op_num_threads
+        if self._intra_op_num_threads is not None and self._intra_op_num_threads > 0:
+            sess_opts.intra_op_num_threads = self._intra_op_num_threads
+
+        sess = ort.InferenceSession(str(self._model_path), sess_options=sess_opts, providers=providers)
         self._session = sess
-        self._input_name = sess.get_inputs()[0].name
+        inp = sess.get_inputs()[0]
+        self._input_name = inp.name
+        if self._input_size is None:
+            shape = inp.shape
+            if len(shape) == 4 and isinstance(shape[2], int) and isinstance(shape[3], int):
+                self._input_size = (shape[2], shape[3])
+            else:
+                self._input_size = (640, 640)
         active = sess.get_providers()
         self._execution_provider = active[0] if active else "CPUExecutionProvider"
 
@@ -193,6 +224,7 @@ class YoloxOnnxDetector:
         if self._session is None:
             self.warmup()
         assert self._session is not None
+        assert self._input_size is not None
         blob, ratio = letterbox_preprocess(frame.image_bgr, self._input_size)
         raw = self._session.run(None, {self._input_name: blob})[0]
         return decode_yolox_outputs(

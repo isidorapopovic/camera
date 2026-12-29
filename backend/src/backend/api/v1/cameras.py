@@ -1,0 +1,199 @@
+from __future__ import annotations
+
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+import cv2
+import numpy as np
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from backend.auth.dependencies import get_current_user, require_ingest_key, require_role
+from backend.config import get_settings
+from backend.db.models import Camera, Store, User, Zone
+from backend.db.session import get_db
+from backend.schemas.setup import CameraCreate, CameraOut, CameraUpdate, SnapshotOut
+from backend.services.media import (
+    capture_and_save_blurred_snapshot,
+    generate_synthetic_demo_frame,
+    read_video_first_frame,
+)
+
+router = APIRouter(prefix="/cameras", tags=["cameras"])
+
+
+def _get_store_camera(db: Session, store_id: UUID, camera_id: UUID) -> Camera:
+    cam = db.execute(
+        select(Camera).where(Camera.id == camera_id, Camera.store_id == store_id)
+    ).scalar_one_or_none()
+    if cam is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Camera not found")
+    return cam
+
+
+@router.get("", response_model=list[CameraOut])
+def list_cameras(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[Camera]:
+    return list(
+        db.execute(
+            select(Camera).where(Camera.store_id == user.store_id).order_by(Camera.created_at_utc)
+        ).scalars()
+    )
+
+
+@router.post("", response_model=CameraOut, status_code=status.HTTP_201_CREATED)
+def create_camera(
+    payload: CameraCreate,
+    user: User = Depends(require_role("owner")),
+    db: Session = Depends(get_db),
+) -> Camera:
+    store = db.get(Store, user.store_id)
+    cam = Camera(
+        store_id=user.store_id,
+        name=payload.name.strip(),
+        source_type=payload.source_type,
+        source_ref=payload.source_ref,
+        credentials_env_key=payload.credentials_env_key,
+        target_person_fps=payload.target_person_fps,
+        shelf_check_interval_sec=payload.shelf_check_interval_sec,
+        status="unknown",
+        is_demo=bool(store.is_demo) if store else False,
+    )
+    db.add(cam)
+    db.commit()
+    db.refresh(cam)
+    return cam
+
+
+@router.get("/{camera_id}", response_model=CameraOut)
+def get_camera(
+    camera_id: UUID,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Camera:
+    return _get_store_camera(db, user.store_id, camera_id)
+
+
+@router.patch("/{camera_id}", response_model=CameraOut)
+def update_camera(
+    camera_id: UUID,
+    payload: CameraUpdate,
+    user: User = Depends(require_role("owner")),
+    db: Session = Depends(get_db),
+) -> Camera:
+    cam = _get_store_camera(db, user.store_id, camera_id)
+    data = payload.model_dump(exclude_unset=True)
+    for k, v in data.items():
+        setattr(cam, k, v.strip() if isinstance(v, str) and k == "name" else v)
+    db.commit()
+    db.refresh(cam)
+    return cam
+
+
+@router.delete("/{camera_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_camera(
+    camera_id: UUID,
+    user: User = Depends(require_role("owner")),
+    db: Session = Depends(get_db),
+) -> None:
+    cam = _get_store_camera(db, user.store_id, camera_id)
+    db.delete(cam)
+    db.commit()
+
+
+def _get_snapshot_detector() -> object | None:
+    return None
+
+
+@router.post("/{camera_id}/snapshot", response_model=SnapshotOut)
+async def capture_camera_snapshot(
+    camera_id: UUID,
+    file: UploadFile | None = File(default=None),
+    user: User = Depends(require_role("owner")),
+    db: Session = Depends(get_db),
+) -> SnapshotOut:
+    """Capture/upload a still frame and MANDATORILY blur detected persons before saving."""
+    cam = _get_store_camera(db, user.store_id, camera_id)
+    settings = get_settings()
+    is_synthetic = False
+
+    if file is not None:
+        raw = await file.read()
+        arr = np.frombuffer(raw, dtype=np.uint8)
+        decoded = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+        if decoded is None:
+            raise HTTPException(status_code=422, detail="Uploaded file could not be decoded as an image")
+        frame_bgr = decoded
+    else:
+        try:
+            frame_bgr = read_video_first_frame(cam.source_ref)
+        except FileNotFoundError:
+            if not cam.is_demo:
+                raise HTTPException(status_code=404, detail="Camera video file not found locally")
+            frame_bgr = generate_synthetic_demo_frame(cam.name)
+            is_synthetic = True
+        except RuntimeError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    saved = capture_and_save_blurred_snapshot(
+        media_root=settings.media_root,
+        store_id=user.store_id,
+        camera_id=cam.id,
+        image_bgr=frame_bgr,
+        detector=_get_snapshot_detector(),
+        is_synthetic_frame=is_synthetic,
+    )
+    return SnapshotOut(
+        snapshot_url=saved["snapshot_url"],
+        width=saved["width"],
+        height=saved["height"],
+        blurred_person_count=saved["blurred_person_count"],
+        is_synthetic_frame=saved["is_synthetic_frame"],
+        captured_at_utc=saved["captured_at_utc"],
+    )
+
+
+@router.get("/{camera_id}/config")
+def get_worker_camera_config(
+    camera_id: UUID,
+    _: None = Depends(require_ingest_key),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Worker-only config endpoint returning camera metadata, active zones, and store thresholds."""
+    cam = db.get(Camera, camera_id)
+    if cam is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Camera not found")
+    store = db.get(Store, cam.store_id)
+    zones = db.execute(
+        select(Zone).where(Zone.camera_id == cam.id, Zone.store_id == cam.store_id, Zone.is_active.is_(True))
+    ).scalars().all()
+    return {
+        "camera": {
+            "id": str(cam.id),
+            "store_id": str(cam.store_id),
+            "name": cam.name,
+            "source_type": cam.source_type,
+            "source_ref": cam.source_ref,
+            "credentials_env_key": cam.credentials_env_key,
+            "target_person_fps": float(cam.target_person_fps),
+            "shelf_check_interval_sec": cam.shelf_check_interval_sec,
+        },
+        "store_thresholds": {
+            "dwell_stop_sec": float(store.dwell_stop_sec) if store else 3.0,
+            "dwell_engaged_sec": float(store.dwell_engaged_sec) if store else 15.0,
+            "save_blurred_alert_snapshots": bool(store.save_blurred_alert_snapshots) if store else True,
+        },
+        "zones": [
+            {
+                "zone_id": str(z.id),
+                "camera_id": str(z.camera_id),
+                "name": z.name,
+                "zone_type": z.zone_type,
+                "polygon_norm": z.polygon_norm,
+                "inward_vector": z.inward_vector,
+            }
+            for z in zones
+        ],
+    }

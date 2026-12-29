@@ -225,16 +225,23 @@ def run_evaluation(
     person_fps: float,
     shelf_interval_sec: float,
     is_synthetic_run: bool,
+    intra_op_threads: int | None = None,
 ) -> dict[str, Any]:
     clip_start = _parse_iso_utc(gt.get("clip_start_utc", "2026-12-29T08:00:00Z"))
     source = FileVideoSource(clip_path, clip_start_utc=clip_start, target_person_fps=person_fps)
 
     if detector_kind == "fake":
         detector: Any = _NullFakeDetector()
-    elif detector_kind == "yolox_s_onnx":
+    elif detector_kind in ("yolox_s_onnx", "yolox_tiny_onnx"):
         if model_path is None:
-            raise ValueError("--model-path is required when --detector yolox_s_onnx")
-        detector = YoloxOnnxDetector(model_path=model_path)
+            raise ValueError(f"--model-path is required when --detector {detector_kind}")
+        detector = YoloxOnnxDetector(
+            model_path=model_path,
+            input_size=None,
+            intra_op_num_threads=intra_op_threads,
+            inter_op_num_threads=1,
+            model_name=detector_kind,
+        )
     else:
         raise ValueError(f"Unsupported detector: {detector_kind}")
 
@@ -363,8 +370,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--zones", type=Path, help="Zones JSON path")
     parser.add_argument("--references", type=Path, default=None, help="Shelf references JSON path")
     parser.add_argument("--ground-truth", type=Path, help="Ground-truth JSON path")
-    parser.add_argument("--detector", choices=["yolox_s_onnx", "fake"], default="yolox_s_onnx")
+    parser.add_argument("--detector", choices=["yolox_s_onnx", "yolox_tiny_onnx", "fake"], default="yolox_s_onnx")
     parser.add_argument("--model-path", type=Path, default=Path("models/yolox_s.onnx"))
+    parser.add_argument("--intra-op-threads", type=int, default=None, help="ONNX Runtime intra_op_num_threads")
     parser.add_argument("--person-fps", type=float, default=6.0)
     parser.add_argument("--shelf-interval-sec", type=float, default=45.0)
     parser.add_argument("--synthetic-bench", action="store_true", help="Run CPU latency benchmark on temp synthetic MP4")
@@ -393,6 +401,7 @@ def main(argv: list[str] | None = None) -> int:
                 person_fps=args.person_fps,
                 shelf_interval_sec=args.shelf_interval_sec,
                 is_synthetic_run=True,
+                intra_op_threads=args.intra_op_threads,
             )
     else:
         if not args.clip or not args.zones or not args.ground_truth:
@@ -410,6 +419,7 @@ def main(argv: list[str] | None = None) -> int:
             person_fps=args.person_fps,
             shelf_interval_sec=args.shelf_interval_sec,
             is_synthetic_run=(args.detector == "fake"),
+            intra_op_threads=args.intra_op_threads,
         )
 
     args.out.write_text(json.dumps(report, indent=2), encoding="utf-8")

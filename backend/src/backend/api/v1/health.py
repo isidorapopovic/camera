@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
+from backend.api.v1.ingest import get_camera_telemetry
 from backend.auth.dependencies import get_current_user
 from backend.config import get_settings
 from backend.db.models import Camera, User, VisitEvent
@@ -50,6 +51,7 @@ def health_details(
             "name": r.name,
             "status": r.status,
             "last_heartbeat_utc": r.last_heartbeat_utc.isoformat() if r.last_heartbeat_utc else None,
+            "telemetry": get_camera_telemetry(r.id),
         }
         for r in cam_rows
     ]

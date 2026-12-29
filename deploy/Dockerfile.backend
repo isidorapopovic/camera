@@ -6,12 +6,14 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+COPY vision/pyproject.toml ./vision/pyproject.toml
+COPY vision/src ./vision/src
 COPY backend/pyproject.toml ./backend/pyproject.toml
 COPY backend/src ./backend/src
 COPY backend/alembic.ini ./backend/alembic.ini
 COPY backend/alembic ./backend/alembic
 
-RUN pip install --no-cache-dir ./backend
+RUN pip install --no-cache-dir ./vision ./backend
 
 RUN mkdir -p /data/media
 

@@ -10,6 +10,7 @@ from vision.detectors.yolox_onnx import YoloxOnnxDetector, decode_yolox_outputs,
 from vision.models import Frame
 
 MODEL_PATH = Path(__file__).resolve().parents[3] / "models" / "yolox_s.onnx"
+TINY_MODEL_PATH = Path(__file__).resolve().parents[3] / "models" / "yolox_tiny.onnx"
 
 
 def test_letterbox_preprocess_shapes_and_ratio() -> None:
@@ -68,4 +69,51 @@ def test_yolox_onnx_cpu_smoke_loads_and_runs() -> None:
     )
     dets = detector.detect(frame)
     assert isinstance(dets, list)
+    detector.close()
+
+
+def test_decode_yolox_416_input_size() -> None:
+    # 416x416 across strides [8,16,32]: 52^2 + 26^2 + 13^2 = 2704 + 676 + 169 = 3549
+    outputs = np.zeros((1, 3549, 85), dtype=np.float32)
+    idx_person = 10 * 52 + 10
+    outputs[0, idx_person, 0:4] = [0.0, 0.0, np.log(60.0 / 8.0), np.log(120.0 / 8.0)]
+    outputs[0, idx_person, 4] = 0.92
+    outputs[0, idx_person, 5] = 0.88
+
+    dets = decode_yolox_outputs(
+        outputs,
+        orig_w=640,
+        orig_h=360,
+        ratio=416.0 / 640.0,
+        input_size=(416, 416),
+        conf_threshold=0.35,
+        nms_threshold=0.45,
+        p6=False,
+    )
+    assert len(dets) == 1
+    assert dets[0].class_name == "person"
+
+
+@pytest.mark.skipif(not TINY_MODEL_PATH.exists(), reason="models/yolox_tiny.onnx not downloaded")
+def test_yolox_onnx_session_options_threads_and_auto_input_size() -> None:
+    detector = YoloxOnnxDetector(
+        model_path=TINY_MODEL_PATH,
+        input_size=None,
+        intra_op_num_threads=4,
+        inter_op_num_threads=1,
+    )
+    detector.warmup()
+    assert detector.input_size == (416, 416)
+    assert detector.intra_op_num_threads == 4
+    assert detector.inter_op_num_threads == 1
+    frame = Frame(
+        frame_index=0,
+        timestamp_utc=datetime.now(tz=timezone.utc),
+        pts_ms=0,
+        width=640,
+        height=360,
+        image_bgr=np.full((360, 640, 3), 120, dtype=np.uint8),
+        source_clock_type="video_pts",
+    )
+    assert isinstance(detector.detect(frame), list)
     detector.close()
