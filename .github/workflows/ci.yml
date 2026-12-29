@@ -82,11 +82,11 @@ jobs:
                   present_banned.append(name)
               if name in allowed_exceptions:
                   continue
-              lic = " ".join([
-                  dist.metadata.get("License-Expression") or "",
-                  dist.metadata.get("License") or "",
-                  *[c for c in (dist.metadata.get_all("Classifier") or []) if "License" in c],
-              ])
+              lic_expr = dist.metadata.get("License-Expression") or ""
+              classifiers = [c for c in (dist.metadata.get_all("Classifier") or []) if "License" in c]
+              # Prefer structured SPDX expression / Trove classifiers; scan full License prose only when absent
+              # (avoids false positives on BSD wheels like SciPy bundling libgfortran's GCC-exception-3.1 text).
+              lic = " ".join([lic_expr, *classifiers]).strip() or (dist.metadata.get("License") or "")
               if banned_lic_re.search(lic):
                   bad_licenses.append(f"{name}: {lic[:120]}")
 
@@ -199,7 +199,7 @@ jobs:
         run: |
           uv venv .venv
           uv pip install --python .venv/bin/python ./vision ./backend pytest pytest-asyncio
-          .venv/bin/alembic -c backend/alembic.ini upgrade head
+          (cd backend && ../.venv/bin/alembic -c alembic.ini upgrade head)
           .venv/bin/pytest backend/tests tests/integration tests/security -v
 
   frontend-and-compose:
@@ -224,4 +224,7 @@ jobs:
           npm --prefix frontend run build
 
       - name: Validate Docker Compose config across all profiles
-        run: docker compose -f deploy/docker-compose.yml --env-file .env.example --profile tls --profile vision --profile retention config --quiet
+        run: |
+          cp .env.example .env
+          docker compose -f deploy/docker-compose.yml --env-file .env --profile tls --profile vision --profile retention config --quiet
+          rm -f .env
