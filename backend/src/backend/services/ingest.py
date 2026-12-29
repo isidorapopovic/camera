@@ -7,7 +7,8 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
-from backend.db.models import Camera, DwellEvent, VisitEvent, Zone
+from backend.db.models import Camera, DwellEvent, ShelfObservation, VisitEvent, Zone
+from backend.schemas.alerts import ShelfObservationPayloadIn
 from backend.schemas.ingest import (
     CameraHealthPayloadIn,
     DwellPayloadIn,
@@ -19,10 +20,12 @@ from backend.schemas.ingest import (
 )
 from backend.services.aggregates import (
     apply_dwell_to_hourly,
+    apply_shelf_observation_to_hourly,
     apply_visit_to_hourly,
     record_camera_minute,
     sync_camera_health_alert,
 )
+from backend.services.alerts import process_shelf_observation
 
 
 def _raw_event_id(raw: dict) -> str | None:
@@ -43,6 +46,7 @@ def _short_validation_reason(prefix: str, exc: ValidationError) -> str:
 def ingest_event_batch(db: Session, batch: EventBatchIn) -> IngestBatchOut:
     """Persist a batch of vision EventEnvelopes idempotently with per-event savepoints."""
     out = IngestBatchOut()
+    sse_events: list[tuple[UUID, dict]] = []
     if batch.schema_version != 1:
         for raw in batch.events:
             out.rejected.append(
@@ -180,6 +184,65 @@ def ingest_event_batch(db: Session, batch: EventBatchIn) -> IngestBatchOut:
                         )
                         out.accepted.append(env.event_id)
 
+                elif env.type == "shelf_observation":
+                    payload = ShelfObservationPayloadIn.model_validate(env.payload)
+                    zone = db.execute(
+                        select(Zone).where(
+                            Zone.id == payload.zone_id,
+                            Zone.store_id == env.store_id,
+                            Zone.camera_id == env.camera_id,
+                            Zone.zone_type == "shelf",
+                        )
+                    ).scalar_one_or_none()
+                    if zone is None:
+                        out.rejected.append(
+                            RejectedEventOut(event_id=str(env.event_id), reason="zone_camera_store_mismatch")
+                        )
+                        continue
+                    observed_at = payload.observed_at_utc or env.occurred_at_utc
+                    if observed_at.tzinfo is None:
+                        from datetime import timezone as _tz
+
+                        observed_at = observed_at.replace(tzinfo=_tz.utc)
+                    unknown_reason = payload.unknown_reason if payload.state == "unknown" else None
+                    if payload.state == "unknown" and unknown_reason is None:
+                        unknown_reason = "poor_image"
+                    conf = None if payload.state == "unknown" else payload.confidence_score
+                    inserted_id = db.execute(
+                        pg_insert(ShelfObservation)
+                        .values(
+                            event_id=env.event_id,
+                            store_id=env.store_id,
+                            camera_id=env.camera_id,
+                            zone_id=payload.zone_id,
+                            observed_at_utc=observed_at,
+                            state=payload.state,
+                            confidence_score=conf,
+                            unknown_reason=unknown_reason,
+                            method_version=payload.method_version,
+                            blurred_snapshot_path=payload.blurred_snapshot_path,
+                            is_demo=cam.is_demo,
+                        )
+                        .on_conflict_do_nothing(index_elements=["event_id"])
+                        .returning(ShelfObservation.id)
+                    ).scalar_one_or_none()
+                    if inserted_id is None:
+                        out.duplicates.append(env.event_id)
+                    else:
+                        apply_shelf_observation_to_hourly(
+                            db,
+                            store_id=env.store_id,
+                            zone_id=payload.zone_id,
+                            observed_at_utc=observed_at,
+                            state=payload.state,
+                            is_demo=cam.is_demo,
+                        )
+                        obs_row = db.get(ShelfObservation, inserted_id)
+                        if obs_row is not None:
+                            for alert_payload in process_shelf_observation(db, obs_row, cam):
+                                sse_events.append((env.store_id, alert_payload))
+                        out.accepted.append(env.event_id)
+
                 elif env.type == "camera_health":
                     payload = CameraHealthPayloadIn.model_validate(env.payload)
                     cam.status = payload.status
@@ -220,4 +283,12 @@ def ingest_event_batch(db: Session, batch: EventBatchIn) -> IngestBatchOut:
             )
 
     db.commit()
+    if sse_events:
+        try:
+            from backend.sse.hub import alert_sse_hub
+
+            for store_id, alert_payload in sse_events:
+                alert_sse_hub.publish(store_id, "alert_updated", alert_payload)
+        except ImportError:
+            pass
     return out
