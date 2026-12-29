@@ -79,13 +79,13 @@
 - Produces `@runtime_checkable` Protocols from §2 (`VideoSource`, `Detector`, `Tracker`, `ShelfChecker`, `PrivacyFilter`, `EventBuffer`).
 - Produces fakes: `FakeVideoSource`, `FakeDetector`, `FakeTracker`, `FakeShelfChecker`, `FakePrivacyFilter`, `InMemoryEventBuffer`.
 
-- [ ] **Step 1: Write failing tests** in `vision/tests/contract/test_protocols.py`:
+- [x] **Step 1: Write failing tests** in `vision/tests/contract/test_protocols.py`:
   - `test_bbox_floor_point_clamps_to_unit_square`: bbox `(-0.1, 0.2, 1.2, 1.05)` → `floor_point() == NormalizedPoint(0.55, 1.0)`.
   - `test_fakes_satisfy_runtime_protocols`: `isinstance(fake, Proto)` passes for all 6 Protocols.
-- [ ] **Step 2: Run test to verify it fails** — `pytest vision/tests/contract/test_protocols.py -v` (expected: `ModuleNotFoundError`).
-- [ ] **Step 3: Implement** `models.py`, `interfaces.py`, and `fakes.py` matching `specs/03-vision-interfaces.md` verbatim.
-- [ ] **Step 4: Run test to verify it passes** — `pytest vision/tests/contract/test_protocols.py -v` (expected: PASS).
-- [ ] **Step 5: Commit** — `git add vision/src/vision/models.py vision/src/vision/interfaces.py vision/tests/ && git commit -m "feat(vision): add core DTOs, protocols, and test fakes"`
+- [x] **Step 2: Run test to verify it fails** — `pytest vision/tests -v` (observed `ModuleNotFoundError: No module named 'vision.interfaces'`).
+- [x] **Step 3: Implement** `models.py`, `interfaces.py`, and `fakes.py` matching `specs/03-vision-interfaces.md` verbatim.
+- [x] **Step 4: Run test to verify it passes** — `.\.venv\Scripts\pytest.exe vision/tests/contract/test_protocols.py -v` (`4 passed in 0.22s`).
+- [x] **Step 5: Commit** — committed on `milestone/m0-vision-spike`.
 
 ### Task 3: Line Crossing & Dwell Tracking with Track-Loss Stitching
 **Files:**
