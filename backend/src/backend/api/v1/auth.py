@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
@@ -64,16 +64,23 @@ def login(payload: LoginRequest, response: Response, db: Session = Depends(get_d
 
 @router.post("/logout")
 def logout(
+    request: Request,
     response: Response,
-    shelfsense_session: str | None = Cookie(default=None),
     db: Session = Depends(get_db),
 ) -> dict[str, bool]:
     settings = get_settings()
-    if shelfsense_session:
-        token_hash = hash_session_token(shelfsense_session)
+    raw_token = request.cookies.get(settings.session_cookie_name)
+    if raw_token:
+        token_hash = hash_session_token(raw_token)
         db.execute(delete(UserSession).where(UserSession.token_hash == token_hash))
         db.commit()
-    response.delete_cookie(key=settings.session_cookie_name, path="/")
+    response.delete_cookie(
+        key=settings.session_cookie_name,
+        path="/",
+        httponly=True,
+        samesite="lax",
+        secure=settings.cookie_secure,
+    )
     return {"ok": True}
 
 

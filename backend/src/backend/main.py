@@ -13,7 +13,13 @@ def create_app() -> FastAPI:
     settings = get_settings()
     configure_logging(
         level=settings.log_level,
-        secrets=[settings.postgres_password, settings.session_secret, settings.ingest_api_key],
+        secrets=[
+            settings.postgres_password,
+            settings.session_secret,
+            settings.ingest_api_key,
+            settings.demo_seed_owner_password,
+            settings.demo_seed_staff_password,
+        ],
     )
 
     app = FastAPI(title="ShelfSense API", version=settings.app_version)
@@ -21,8 +27,8 @@ def create_app() -> FastAPI:
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,
         allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Content-Type", "Authorization"],
     )
 
     app.include_router(health.router, prefix="/api/v1")

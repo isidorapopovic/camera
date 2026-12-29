@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from backend.auth.security import hash_password, hash_session_token
+from backend.auth.security import hash_password, hash_session_token, verify_ingest_bearer
 from backend.config import get_settings
 from backend.db.models import Store, User, UserSession
 from backend.main import create_app
@@ -115,3 +115,16 @@ def test_ingest_key_rejected_on_human_route_and_cookie_rejected_on_ingest_route(
     )
     assert ok.status_code == 200
     assert ok.json() == {"ok": True}
+
+
+def test_empty_ingest_api_key_is_rejected(clean_db: Session, monkeypatch) -> None:
+    assert verify_ingest_bearer("", "") is False
+    assert verify_ingest_bearer("anything", "") is False
+    monkeypatch.setenv("INGEST_API_KEY", "")
+    get_settings.cache_clear()
+    try:
+        client = TestClient(create_app())
+        resp = client.post("/api/v1/ingest/ping", headers={"Authorization": "Bearer "})
+        assert resp.status_code == 401
+    finally:
+        get_settings.cache_clear()

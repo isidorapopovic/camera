@@ -19,20 +19,20 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+pg8000://shelfsense:@127.0.0.1:5432/shelfsense"
     async_database_url: str = "postgresql+asyncpg://shelfsense:@127.0.0.1:5432/shelfsense"
 
-    session_secret: str = "dev-session-secret-replace-in-env"
+    session_secret: str = ""
     session_ttl_hours: int = 24
     session_cookie_name: str = "shelfsense_session"
     cookie_secure: bool = False
 
-    ingest_api_key: str = "dev-ingest-key-replace-in-env"
+    ingest_api_key: str = ""
     media_root: str = "/data/media"
     log_level: str = "INFO"
     cors_origins: str = "http://localhost:5173"
 
     demo_seed_owner_email: str = "owner@demo.shelfsense.local"
-    demo_seed_owner_password: str = "DemoOwner!2026"
+    demo_seed_owner_password: str = ""
     demo_seed_staff_email: str = "staff@demo.shelfsense.local"
-    demo_seed_staff_password: str = "DemoStaff!2026"
+    demo_seed_staff_password: str = ""
 
     app_version: str = "0.1.0"
 

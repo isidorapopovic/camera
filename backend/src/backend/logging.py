@@ -45,5 +45,11 @@ def configure_logging(level: str = "INFO", secrets: list[str] | None = None) -> 
     root.setLevel(getattr(logging, level.upper(), logging.INFO))
     handler = logging.StreamHandler()
     handler.setFormatter(JsonLogFormatter())
-    handler.addFilter(SecretRedactingFilter(secrets=secrets))
+    redactor = SecretRedactingFilter(secrets=secrets)
+    handler.addFilter(redactor)
     root.handlers = [handler]
+
+    for logger_name in ("uvicorn", "uvicorn.error", "uvicorn.access"):
+        uv_logger = logging.getLogger(logger_name)
+        if redactor not in uv_logger.filters:
+            uv_logger.addFilter(redactor)

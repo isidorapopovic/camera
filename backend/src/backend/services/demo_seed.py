@@ -39,6 +39,10 @@ def _det_uuid(key: str) -> UUID:
 def seed_demo_store(db: Session, days: int = 60, seed: int = 42) -> dict[str, str]:
     """Deterministically seed an idempotent synthetic Demo Mode store (is_demo = True)."""
     settings = get_settings()
+    if not settings.demo_seed_owner_password or not settings.demo_seed_staff_password:
+        raise RuntimeError(
+            "DEMO_SEED_OWNER_PASSWORD and DEMO_SEED_STAFF_PASSWORD must be set via environment variables."
+        )
     existing_real = db.execute(select(Store).where(Store.is_demo.is_(False))).first()
     if existing_real is not None:
         raise RuntimeError("Refusing to run demo seeder when a non-demo store exists.")

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from backend.auth.security import hash_password
 from backend.config import get_settings
-from backend.db.models import Store, User
+from backend.db.models import Camera, Store, User
 from backend.logging import JsonLogFormatter, SecretRedactingFilter
 from backend.main import create_app
 
@@ -24,11 +24,61 @@ def test_health_endpoint_ok_and_exposes_no_secrets(clean_db: Session) -> None:
     data = resp.json()
     assert data["status"] == "ok"
     assert data["db_ok"] is True
-    assert "cameras" in data
+    assert "cameras" not in data
     assert "version" in data
     for secret in (settings.postgres_password, settings.session_secret, settings.ingest_api_key):
         if secret:
             assert secret not in text
+
+
+def test_public_health_does_not_leak_cameras_and_details_is_store_scoped(clean_db: Session) -> None:
+    store_a = Store(
+        id=uuid4(),
+        name="Store A",
+        timezone="Europe/Belgrade",
+        open_hours_json={"mon": [["08:00", "20:00"]], "closed_dates": []},
+        is_demo=True,
+    )
+    store_b = Store(
+        id=uuid4(),
+        name="Store B",
+        timezone="Europe/Belgrade",
+        open_hours_json={"mon": [["08:00", "20:00"]], "closed_dates": []},
+        is_demo=True,
+    )
+    clean_db.add_all([store_a, store_b])
+    clean_db.flush()
+
+    owner_a = User(
+        id=uuid4(),
+        store_id=store_a.id,
+        email="owner_a@test.local",
+        password_hash=hash_password("PassA!12345"),
+        role="owner",
+        is_active=True,
+    )
+    cam_a = Camera(id=uuid4(), store_id=store_a.id, name="Store A Entrance", source_type="file", source_ref="local_clips/a.mp4")
+    cam_b = Camera(id=uuid4(), store_id=store_b.id, name="Store B Vault", source_type="file", source_ref="local_clips/b.mp4")
+    clean_db.add_all([owner_a, cam_a, cam_b])
+    clean_db.commit()
+
+    client = TestClient(create_app())
+
+    pub = client.get("/api/v1/health")
+    assert pub.status_code == 200
+    assert "Store A Entrance" not in pub.text
+    assert "Store B Vault" not in pub.text
+
+    # Detailed camera health MUST require authentication
+    assert client.get("/api/v1/health/details").status_code == 401
+
+    assert client.post("/api/v1/auth/login", json={"email": "owner_a@test.local", "password": "PassA!12345"}).status_code == 200
+    details = client.get("/api/v1/health/details")
+    assert details.status_code == 200
+    names = [c["name"] for c in details.json()["cameras"]]
+    assert names == ["Store A Entrance"]
+    assert "Store B Vault" not in details.text
+    assert client.get("/api/v1/stores/current").json()["id"] == str(store_a.id)
 
 
 def test_store_current_requires_auth(clean_db: Session) -> None:

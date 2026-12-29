@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import datetime, timezone
 
-from fastapi import Cookie, Depends, Header, HTTPException, status
+from fastapi import Depends, Header, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -14,13 +14,15 @@ from backend.db.session import get_db
 
 
 def get_current_user(
-    shelfsense_session: str | None = Cookie(default=None),
+    request: Request,
     db: Session = Depends(get_db),
 ) -> User:
-    if not shelfsense_session:
+    settings = get_settings()
+    raw_token = request.cookies.get(settings.session_cookie_name)
+    if not raw_token:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
 
-    token_hash = hash_session_token(shelfsense_session)
+    token_hash = hash_session_token(raw_token)
     now = datetime.now(tz=timezone.utc)
     sess = db.execute(select(UserSession).where(UserSession.token_hash == token_hash)).scalar_one_or_none()
     if sess is None or sess.expires_at_utc <= now:
