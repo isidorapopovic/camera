@@ -1,114 +1,73 @@
-# ShelfSense — Session Handoff (Milestone 0 Complete — Awaiting Approval Before M1)
+# ShelfSense — Session Handoff (Milestone 1 Complete — Awaiting Approval Before M2)
 
-> **Status:** **Milestone 0 (`M0-vision-cli-spike.md`) implementation, TDD tests, licence audit, and real CPU benchmark are COMPLETE.** Paused at the M0 Stop Gate awaiting explicit human approval before starting **Milestone 1**.
+> **Status:** **Milestone 0 is approved & merged to `main` (`220f300`). Milestone 1 (`M1-foundation-db-auth.md`) is COMPLETE on branch `milestone/m1-foundation-db-auth`**, Docker Compose stack is running healthy locally, and paused at the **M1 Stop Gate** awaiting explicit human approval before starting **Milestone 2**.
 
 ---
 
 ## 1. Current State Snapshot
 
 - **Git:**
-  - Repo initialized at root (`user.name="ShelfSense Dev"`, `user.email="shelfsense-dev@local.invalid"` local config).
-  - Baseline Spec Kit commit on `main`: `b09eb63`.
-  - Active branch: **`milestone/m0-vision-spike`** (commits `45b540e`..`91b8ee3` + M0 closeout commit).
-  - `.gitignore` excludes `antigravity-skills/`, `.venv/`, `models/`, `*.onnx`, `*.mp4`, `local_clips/`, `.env`, `*.db`, `eval_report*.json`.
-- **Completed in M0 (`vision/`):**
-  - `vision/pyproject.toml`, `vision/src/vision/models.py`, `vision/src/vision/interfaces.py`
-  - `vision/src/vision/analytics/{line_crosser,dwell_tracker,hysteresis}.py`
-  - `vision/src/vision/privacy/blur.py` (`PersonBlurFilter`)
-  - `vision/src/vision/shelf/reference_v1.py` (`ReferenceCompareV1`)
-  - `vision/src/vision/sources/file_source.py` (`FileVideoSource`, drift-free PTS schedule, zero drops)
-  - `vision/src/vision/detectors/yolox_onnx.py` (`YoloxOnnxDetector`, Apache-2.0, `CUDAExecutionProvider` → `CPUExecutionProvider` fallback)
-  - `vision/src/vision/trackers/bytetrack.py` (in-repo MIT ByteTrack port, `numpy` + `scipy`, zero ReID, ephemeral random `track_session_id`)
-  - `vision/src/vision/eval.py` (`python -m vision.eval` CLI harness + `--synthetic-bench`)
-  - `vision/tests/` (contract + unit suites + `fakes.py`): **`39 passed in 5.08s`**
-  - Reserved empty directories for M1+: `backend/.gitkeep`, `frontend/.gitkeep`, `deploy/.gitkeep`, `tests/.gitkeep`
-- **Verified Licences (`LICENSES.md`):**
-  - `models/yolox_s.onnx` (`Megvii-BaseDetection/YOLOX` `0.1.1rc0`, 35,858,002 B, SHA-256 `C5C2D13E59AE883E6AF3B45DAEA64AF4833A4951C92D116EC270D9DDBE998063`, **Apache-2.0**).
-  - `ByteTrack` algorithm (**MIT**); all 19 `.venv` packages permissive (`MIT`, `Apache-2.0`, `BSD-*`, `PSF-2.0`). `ultralytics` confirmed **absent**.
-  - M1 DB drivers locked to pure-permissive **`asyncpg` (Apache-2.0)** + **`pg8000` (BSD-3-Clause)** — zero LGPL `psycopg`.
+  - `main`: includes merged M0 (`220f300`, `vision/tests` `39 passed in 6.33s`).
+  - Active branch: **`milestone/m1-foundation-db-auth`**.
+  - `.gitignore` excludes `.env`, `antigravity-skills/`, `.venv/`, `models/`, `*.onnx`, `*.mp4`, `local_clips/`, `*.db`, `node_modules/`, `dist/`.
+- **Completed in M1:**
+  - `.env.example`, `.dockerignore`, `deploy/Dockerfile.{backend,frontend}`, `deploy/docker-compose.yml` (`postgres:16-alpine`, `backend`, `frontend`).
+  - `backend/`: FastAPI `0.170.1`, SQLAlchemy `2.1.10`, Alembic `1.20.1`, **pure-permissive Postgres drivers (`asyncpg` Apache-2.0 + `pg8000` BSD-3-Clause — zero LGPL `psycopg`)**, `argon2-cffi` (`Argon2id`) cookie sessions (`user_session`, SHA-256 token hash, `HttpOnly`, `SameSite=Lax`), RBAC (`owner`/`staff`), `INGEST_API_KEY` guard, secret-redacting JSON logger, `GET /api/v1/health`, `GET /api/v1/stores/current`, and deterministic idempotent 60-day `demo_seed` (`is_demo = true`).
+  - Schema (`0001_initial_schema.py`): all **13 core domain tables + 4 supporting/aggregate tables + `user_session`** (18 tables total), including partial unique indexes (`uq_one_open_shelf_alert`, `uq_one_open_camera_alert`) and `JSONB(none_as_null=True)` on `Zone.inward_vector`.
+  - `frontend/`: React `19.3.1` + TypeScript `5.9.3` + Vite `6.4.6` + Vitest `3.2.7` operational retail console shell (`#10202C` slate rail, `#F3F5F7` canvas, `#0E6B5E` teal accent, persistent high-contrast **SYNTHETIC DEMO MODE** banner, explicit M2–M6 placeholder pages).
+- **Verified Licences (`LICENSES.md`):** `BLOCKED_FOUND: []` across all 49 Python packages (`certifi` MPL-2.0 transitive CA bundle noted) and all 12 direct frontend deps (`MIT` / `Apache-2.0`). Zero `psycopg`, `ultralytics`, GPL, AGPL, or LGPL.
 
 ---
 
-## 2. Measured M0 CPU Benchmark (2026-12-29)
+## 2. Running Stack & Demo Credentials (Local Only)
 
-Command: `.\.venv\Scripts\python.exe -m vision.eval --synthetic-bench --detector yolox_s_onnx --model-path models/yolox_s.onnx --person-fps 6.0 --shelf-interval-sec 45 --duration-sec 10 --out eval_report_m0.json`
-
-| Metric | Observed Value |
-|---|---|
-| Host | `Windows-11-10.0.26300-SP0`, Python `3.13.3`, 12 CPUs, `15.65 GB` RAM |
-| Execution Provider | `CPUExecutionProvider` (no GPU detected) |
-| `model_load_ms` | `312.27 ms` |
-| `frames_processed` / `frames_dropped` | `60` / `0` (`18.455 s` wall) |
-| `processing_fps` | **`3.25 FPS`** *(below `6.0 FPS` target on CPU — flag for `YOLOX-Nano` / thread / GPU tuning)* |
-| `inference_ms_p50` / `inference_ms_p95` | **`132.39 ms`** / **`878.68 ms`** |
-| `peak_memory_rss_mb` | **`229.19 MB`** |
-| Real-store accuracy (Brief §5 goals) | **`UNMEASURED — pending consented local retail footage`** |
+- **Dashboard UI:** `http://localhost:5173`
+- **Backend API & Health:** `http://localhost:8000/api/v1/health` (also proxied at `http://localhost:5173/api/v1/health`)
+- **PostgreSQL 16:** `localhost:5432` (db `shelfsense`, test db `shelfsense_test`)
+- **Seeded Demo Mode accounts** *(configured in gitignored `.env`, never hardcoded in source)*:
+  - **Owner:** `owner@demo.shelfsense.local` / password from `DEMO_SEED_OWNER_PASSWORD` in `.env`
+  - **Staff:** `staff@demo.shelfsense.local` / password from `DEMO_SEED_STAFF_PASSWORD` in `.env`
 
 ---
 
-## 3. Locked Decisions Recorded in Specs
-
-All 7 edge cases are recorded in `specs/04-analytics-and-promos.md` §6:
-1. Multi-zone SKU sales: `zone_product.is_primary = TRUE` + UI shared-SKU badge on secondary zones.
-2. Sales CSV returns: accept negative `quantity` (subtract returns); atomic batch rollback + `?dry_run=true`.
-3. Long shelf occlusion (`> 600s`): transition to `UNKNOWN`, **reset** pending open/close counters, emit `camera_degraded`.
-4. False-alarm cooldown (`7200s`): suppress same-or-lower severity for 2h (`shelf_low` false alarm still allows `shelf_empty` escalation).
-5. Holidays / closed days: `closed_dates` (`YYYY-MM-DD` array inside `store.open_hours_json`).
-6. Crowd track stitching: tight defaults **`stitch_window_sec = 2.5`**, **`stitch_radius_norm = 0.06`**.
-7. Alert snapshots: **ON by default** only after mandatory `PersonBlurFilter.blur_persons`, configurable OFF in Settings, 30-day retention purge.
-
----
-
-## 4. How to Run Milestone 0 Right Now
+## 3. Verified Test & Stack Commands
 
 ```powershell
-# Run full deterministic unit & contract suite (+ YOLOX CPU smoke test)
-.\.venv\Scripts\pytest.exe vision/tests -v
+# Start stack (if stopped)
+docker compose -f deploy/docker-compose.yml --env-file .env up -d --build
 
-# Re-run real YOLOX-S CPU synthetic benchmark (deletes temp MP4 automatically)
-.\.venv\Scripts\python.exe -m vision.eval `
-  --synthetic-bench `
-  --detector yolox_s_onnx `
-  --model-path models/yolox_s.onnx `
-  --person-fps 6.0 `
-  --shelf-interval-sec 45 `
-  --duration-sec 10 `
-  --out eval_report_m0.json
+# Run migrations & idempotent Demo Mode seed
+docker compose -f deploy/docker-compose.yml --env-file .env exec backend alembic upgrade head
+docker compose -f deploy/docker-compose.yml --env-file .env exec backend python -m backend.services.demo_seed --days 60 --seed 42
 
-# Run against consented local retail footage (keep clips in gitignored local_clips/)
-.\.venv\Scripts\python.exe -m vision.eval `
-  --clip local_clips\store_01.mp4 `
-  --zones local_clips\store_01.zones.json `
-  --references local_clips\store_01.refs.json `
-  --ground-truth local_clips\store_01.gt.json `
-  --detector yolox_s_onnx `
-  --model-path models/yolox_s.onnx `
-  --person-fps 6.0 `
-  --shelf-interval-sec 45 `
-  --out eval_report_local.json
+# Test suites
+.\.venv\Scripts\pytest.exe vision/tests -v        # 39 passed
+.\.venv\Scripts\pytest.exe backend/tests -v       # 17 passed (needs postgres up on :5432)
+npm --prefix frontend test -- --run               # 3 passed
+npm --prefix frontend run build                   # dist/ built in 621ms
 ```
 
 ---
 
-## 5. Unimplemented, Mocked & Unverified Items
+## 4. Known Quirks & Unfinished Work
 
-- **Unmeasured (real data needed):** Visitor count error (`<10%` goal), empty-shelf recall (`>=90%` goal), alert precision (`>=80%` goal), empty-shelf alert latency (`<=5 min` goal), and performance under crowds/poor lighting/occlusion/moved cameras — no consented retail video attached yet.
-- **CPU throughput finding:** `YOLOX-S` hit `3.25 FPS` (`132.39 ms` P50, `878.68 ms` P95) vs `target_person_fps = 6.0`. Benchmark `YOLOX-Nano`, ONNX Runtime `intra_op_num_threads`, or GPU before pilot deployment.
-- **Mocked / test-only doubles:** `FakeVideoSource`, `FakeDetector`, `FakeTracker`, `FakeShelfChecker`, `FakePrivacyFilter`, `InMemoryEventBuffer` (`vision/tests/fakes.py`), and `_NullFakeDetector` (`--detector fake`).
-- **Not yet built (M1–M7):** FastAPI backend, PostgreSQL schema/migrations, Docker Compose, auth/RBAC, Demo Mode seeder, React dashboard, SQLite offline buffer, SSE alerts, CSV sales import, promo engine, RTSP source, Caddy TLS, retention purge.
+- **`pg8000` SQLSTATE quirk:** Raises `IntegrityError` for `23505` (unique constraint), while wrapping `23514` (CHECK) and `23503` (FK) in `ProgrammingError`. Keep this in mind when mapping DB errors to HTTP `409`/`422` in M2–M5.
+- **`JSONB(none_as_null=True)`:** Always set `none_as_null=True` on nullable Postgres `JSONB` columns involved in SQL `IS NULL` CHECK constraints (`Zone.inward_vector`).
+- **M0 CPU throughput finding (logged in `specs/03`, `M2`, `M7`):** `yolox_s.onnx` (`640×640`, `CPUExecutionProvider`) measured `3.25 FPS` (`132.39 ms` P50, `878.68 ms` P95). Benchmark `intra_op_num_threads` and Apache-2.0 `yolox_tiny.onnx` / `yolox_nano.onnx` (`416×416`) when wiring the worker in M2/M7.
+- **Placeholder / not yet built:** All dashboard views except Login/shell are explicit placeholder stubs (M2–M6). Real-store CV accuracy remains **`UNMEASURED — pending consented local retail footage`**.
 
 ---
 
-## 6. Exact Prompt to Start Milestone 1 Cleanly (After Approving M0)
+## 5. Exact Prompt to Start Milestone 2 Cleanly (After Approving M1)
 
 ```text
-M0 approved. Start **Milestone 1 (`specs/tasks/M1-foundation-db-auth.md`)** using `executing-plans`, `test-driven-development`, and `verification-before-completion`.
+M1 approved. Merge `milestone/m1-foundation-db-auth` into `main`, branch `milestone/m2-video-zones-track`, and execute **Milestone 2 (`specs/tasks/M2-video-zones-track.md`)** using `executing-plans`, `test-driven-development`, and `verification-before-completion`.
 
-Read `AGENTS.md`, `SESSION_HANDOFF.md`, `LICENSES.md`, `specs/01-architecture.md`, `specs/02-domain-and-schema.md`, and `specs/tasks/M1-foundation-db-auth.md`.
+Read `SESSION_HANDOFF.md`, `AGENTS.md`, `LICENSES.md`, `specs/01-architecture.md`, `specs/02-domain-and-schema.md`, `specs/03-vision-interfaces.md`, and `specs/tasks/M2-video-zones-track.md`.
 
-Key locked notes:
-- Merge or branch cleanly from `milestone/m0-vision-spike` -> `milestone/m1-foundation-db-auth`.
-- Use pure-permissive Postgres drivers (`asyncpg` Apache-2.0 + `pg8000` BSD-3-Clause for Alembic) — zero LGPL `psycopg`.
-- Migrate all 13 core domain tables + 4 supporting/aggregate tables + `user_session` in `0001_initial_schema.py`.
-- Follow strict RED -> GREEN TDD, verify licences in `LICENSES.md` before installing backend/frontend deps, update `M1-foundation-db-auth.md` and `SESSION_HANDOFF.md`, and HARD STOP at the M1 Stop Gate for my review.
+Key reminders:
+- Enforce owner-only RBAC on camera/zone/product mutations and reject plaintext RTSP passwords in `source_ref`.
+- Pass every captured camera snapshot through `PersonBlurFilter.blur_persons` BEFORE writing to `/data/media/`.
+- Expose ONNX Runtime `intra_op_num_threads` config and note M0 CPU baseline (3.25 FPS on `yolox_s.onnx`) when wiring `vision.worker`.
+- Follow strict RED -> GREEN TDD, run all suites, update `M2-video-zones-track.md` and `SESSION_HANDOFF.md`, and HARD STOP at the M2 Stop Gate for my review.
 ```

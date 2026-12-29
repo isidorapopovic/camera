@@ -60,11 +60,11 @@
 **Interfaces:**
 - Produces env vars: `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `DATABASE_URL`, `SESSION_SECRET`, `INGEST_API_KEY`, `MEDIA_ROOT`, `LOG_LEVEL`, `DEMO_SEED_OWNER_EMAIL`, `DEMO_SEED_OWNER_PASSWORD`, `DEMO_SEED_STAFF_EMAIL`, `DEMO_SEED_STAFF_PASSWORD`.
 
-- [ ] **Step 1: Verify & record** backend/frontend/infra licences in `LICENSES.md` (obtain explicit owner confirmation for `psycopg` v3 dynamic LGPL-3.0 or approved alternative).
-- [ ] **Step 2: Write `.env.example`** with clearly marked placeholder strings (no real secrets) and comments warning never to commit `.env`.
-- [ ] **Step 3: Write `deploy/docker-compose.yml`** defining `postgres` (healthcheck `pg_isready`, named volume `pg_data`), `backend` (depends on healthy `postgres`, mounts `media_data:/data/media`, port `8000`), and `frontend` (port `5173`, API proxy to `backend:8000`).
-- [ ] **Step 4: Validate config** — Run `docker compose -f deploy/docker-compose.yml --env-file .env.example config` (expected: exit code `0`, valid YAML output).
-- [ ] **Step 5: Commit** — `git commit -m "chore(deploy): add M1 env example and docker compose stack"`
+- [x] **Step 1: Verify & record** backend/frontend/infra licences in `LICENSES.md` (`asyncpg` Apache-2.0, `pg8000` BSD-3-Clause — zero LGPL `psycopg`).
+- [x] **Step 2: Write `.env.example`** with clearly marked placeholder strings (no real secrets) and comments warning never to commit `.env`.
+- [x] **Step 3: Write `deploy/docker-compose.yml`** defining `postgres` (`postgres:16-alpine`), `backend` (`8000`), and `frontend` (`5173`).
+- [x] **Step 4: Validate config** — `docker compose -f deploy/docker-compose.yml --env-file .env.example config --quiet` (`CONFIG_EXIT=0`).
+- [x] **Step 5: Commit** — committed (`237df1b`).
 
 ### Task 2: Backend Scaffold, Config, Logging & Full Alembic Schema
 **Files:**
@@ -82,17 +82,11 @@
 **Interfaces:**
 - Produces SQLAlchemy ORM models for all 13 core tables + `shelf_reference`, `sales_import_batch`, `hourly_store_metric`, `hourly_zone_metric`, and `user_session` matching `specs/02-domain-and-schema.md` column types, `CHECK` constraints, indexes, and partial unique indexes (`uq_one_open_shelf_alert`, `uq_one_open_camera_alert`).
 
-- [ ] **Step 1: Write failing tests** in `backend/tests/test_schema_constraints.py`:
-  - `test_alembic_upgrade_and_downgrade_clean`
-  - `test_entrance_line_requires_inward_vector` (CHECK rejects null vector)
-  - `test_aisle_zone_forbids_inward_vector`
-  - `test_one_open_alert_per_shelf_enforced` (second `open`/`acknowledged` alert raises `IntegrityError`, while insert after `resolved` succeeds)
-  - `test_duplicate_event_id_rejected` (`visit_event`, `dwell_event`, `shelf_observation`)
-  - `test_duplicate_sales_file_and_line_hash_rejected`
-- [ ] **Step 2: Run tests to verify red** — `pytest backend/tests/test_schema_constraints.py -v`.
-- [ ] **Step 3: Implement** `config.py`, secret-redacting JSON `logging.py`, `db/session.py`, `db/models.py`, and `0001_initial_schema.py`.
-- [ ] **Step 4: Run tests to verify green** against test PostgreSQL DB.
-- [ ] **Step 5: Commit** — `git commit -m "feat(backend): add config, redacting logger, and initial schema migration"`
+- [x] **Step 1: Write failing tests** in `backend/tests/test_schema_constraints.py` (all 18 tables, CHECKs, `uq_one_open_shelf_alert`, duplicate `event_id`s, sales hashes).
+- [x] **Step 2: Run tests to verify red** — confirmed `ModuleNotFoundError: No module named 'backend.db'`.
+- [x] **Step 3: Implement** `config.py`, secret-redacting JSON `logging.py`, `db/session.py`, `db/models.py` (using `JSONB(none_as_null=True)` on `Zone.inward_vector`), and `0001_initial_schema.py`.
+- [x] **Step 4: Run tests to verify green** against real PostgreSQL 16 (`test_schema_constraints.py`: `6/6 passed`).
+- [x] **Step 5: Commit** — committed on `milestone/m1-foundation-db-auth`.
 
 ### Task 3: Argon2id Authentication, Cookie Sessions & RBAC
 **Files:**
@@ -108,16 +102,11 @@
   - `get_current_user(...) -> User`, `require_role(*roles: str)`, `require_ingest_key(...) -> None` (constant-time `hmac.compare_digest` against `INGEST_API_KEY`).
   - Routes: `POST /api/v1/auth/login`, `POST /api/v1/auth/logout`, `GET /api/v1/auth/me`.
 
-- [ ] **Step 1: Write failing tests** in `test_auth_rbac.py`:
-  - `test_login_sets_httponly_samesite_lax_cookie_and_hashes_token_in_db`
-  - `test_wrong_password_returns_401`
-  - `test_logout_revokes_session_row`
-  - `test_staff_blocked_from_owner_route_with_403`
-  - `test_ingest_key_rejected_on_human_route_and_cookie_rejected_on_ingest_route`
-- [ ] **Step 2: Run tests to verify red**.
-- [ ] **Step 3: Implement** `security.py`, `dependencies.py`, and `api/v1/auth.py`. Store SHA-256 hash of random session token in `user_session` (never raw token).
-- [ ] **Step 4: Run tests to verify green**.
-- [ ] **Step 5: Commit** — `git commit -m "feat(backend): implement Argon2id cookie sessions, RBAC, and ingest key guard"`
+- [x] **Step 1: Write failing tests** in `test_auth_rbac.py`.
+- [x] **Step 2: Run tests to verify red** — confirmed `ModuleNotFoundError: No module named 'backend.auth'`.
+- [x] **Step 3: Implement** `security.py`, `dependencies.py`, and `api/v1/auth.py` (SHA-256 hashed session token in `user_session`, `HttpOnly`, `SameSite=Lax`, Argon2id).
+- [x] **Step 4: Run tests to verify green** (`test_auth_rbac.py`: `5/5 passed`).
+- [x] **Step 5: Commit** — committed on `milestone/m1-foundation-db-auth`.
 
 ### Task 4: FastAPI App, Health & Store Endpoints
 **Files:**
@@ -130,11 +119,11 @@
 - `GET /api/v1/health` → `{ status, db_ok, last_event_age_sec, cameras: [...], version }` (public minimal check; no secrets or stack traces).
 - `GET /api/v1/stores/current` → authenticated (`owner`/`staff`), returns store profile (`id`, `name`, `timezone`, `event_retention_days`, `dwell_stop_sec`, `dwell_engaged_sec`, `is_demo`).
 
-- [ ] **Step 1: Write failing tests** verifying `/api/v1/health` returns `200` with `db_ok: true`, `/api/v1/stores/current` enforces auth, and JSON logger scrubs `INGEST_API_KEY`, `SESSION_SECRET`, and `rtsp://user:pass@host` URLs.
-- [ ] **Step 2: Run tests to verify red**.
-- [ ] **Step 3: Implement** `main.py`, `health.py`, and `stores.py` (with CORS locked to configured dashboard origin).
-- [ ] **Step 4: Run tests to verify green**.
-- [ ] **Step 5: Commit** — `git commit -m "feat(backend): wire FastAPI app with health, store profile, and log redaction"`
+- [x] **Step 1: Write failing tests** verifying `/api/v1/health`, `/api/v1/stores/current`, and `SecretRedactingFilter`.
+- [x] **Step 2: Run tests to verify red**.
+- [x] **Step 3: Implement** `main.py`, `health.py`, and `stores.py`.
+- [x] **Step 4: Run tests to verify green** (`test_health_and_logging.py`: `3/3 passed`).
+- [x] **Step 5: Commit** — committed on `milestone/m1-foundation-db-auth`.
 
 ### Task 5: Deterministic Demo Mode Seeder (`is_demo = true`)
 **Files:**
@@ -148,11 +137,11 @@
   2. High-dwell / low-sales zone (`>= 1.5x` median stops, `<= 0.5x` median units/100 stops).
   3. Recurring quiet weekday-hour window (`>= 28d`, `<= 0.5x` mean visits).
 
-- [ ] **Step 1: Write failing tests** verifying idempotency (running twice yields identical row counts), all rows have `is_demo=True`, and seeded `owner` can log in.
-- [ ] **Step 2: Run tests to verify red**.
-- [ ] **Step 3: Implement** `demo_seed.py` using fixed RNG seed (`random.Random(seed)`). Refuse to overwrite non-demo stores.
-- [ ] **Step 4: Run tests to verify green**.
-- [ ] **Step 5: Commit** — `git commit -m "feat(backend): add deterministic idempotent Demo Mode seeder"`
+- [x] **Step 1: Write failing tests** verifying idempotency, `is_demo=True`, login, and non-demo guard.
+- [x] **Step 2: Run tests to verify red**.
+- [x] **Step 3: Implement** `demo_seed.py` (60 days, seed 42, `Europe/Belgrade`, `closed_dates`, 3 engineered promo patterns).
+- [x] **Step 4: Run tests to verify green** (`test_demo_seed.py`: `3/3 passed`).
+- [x] **Step 5: Commit** — committed on `milestone/m1-foundation-db-auth`.
 
 ### Task 6: React + TypeScript Dashboard Shell & Demo Banner
 **Files:**
@@ -167,14 +156,11 @@
 - Consumes `/api/v1/auth/login`, `/api/v1/auth/logout`, `/api/v1/auth/me`, `/api/v1/stores/current` (with `credentials: "include"`).
 - Sidebar links for all 7 pages: Overview, Zones, Shelves & Alerts, Sales, Promotions, Cameras & Setup, Settings (M2–M6 pages labelled `"Coming in Milestone MX"`).
 
-- [ ] **Step 1: Write failing Vitest tests**:
-  - `unauthenticated user redirects to LoginPage`
-  - `login failure displays clear error without leaking response details`
-  - `authenticated demo store renders persistent DemoBanner`
-- [ ] **Step 2: Run tests to verify red** — `npm --prefix frontend test -- --run`.
-- [ ] **Step 3: Implement** typed API client, login page, navigation shell, and Demo Mode banner.
-- [ ] **Step 4: Run tests & production build** — `npm --prefix frontend test -- --run` and `npm --prefix frontend run build`.
-- [ ] **Step 5: Commit** — `git commit -m "feat(frontend): add React TS login shell and Demo Mode banner"`
+- [x] **Step 1: Write failing Vitest tests** (`AuthShell.test.tsx`).
+- [x] **Step 2: Run tests to verify red** — confirmed `Failed to resolve import "../App"`.
+- [x] **Step 3: Implement** operational retail console shell (`tokens.css`, `client.ts`, `DemoBanner.tsx`, `Layout.tsx`, `LoginPage.tsx`, `PlaceholderPage.tsx`, `App.tsx`).
+- [x] **Step 4: Run tests & production build** — `vitest`: `3 passed in 9.95s`; `vite build`: `built in 621ms`.
+- [x] **Step 5: Commit** — committed on `milestone/m1-foundation-db-auth`.
 
 ## 4. Automated & Manual Verification Commands (Definition of Done)
 
@@ -207,8 +193,17 @@ Invoke-RestMethod http://localhost:8000/api/v1/health | ConvertTo-Json
 
 Before starting **M2 — Video Input, Zone Drawing & Tracking**:
 
-- [ ] Fresh outputs for `docker compose config`, Alembic `upgrade head`, `pytest backend/tests`, `vitest`, `vite build`, and `/api/v1/health` included.
-- [ ] Explicit note confirming **all** nav pages except Login/shell are currently placeholder stubs and all data is `is_demo = true`.
-- [ ] Plain-English summary (≤5 lines) + 1–3 key code spots (`path:start-end`) shared for human review.
-- [ ] Exact local run commands provided.
+- [x] Fresh outputs for `docker compose config`, Alembic `upgrade head`, double idempotent `demo_seed`, `pytest backend/tests`, `vitest`, `vite build`, and `/api/v1/health` included below.
+- [x] Explicit note confirming **all** nav pages except Login/shell are currently placeholder stubs (M2–M6) and all seeded data is `is_demo = true`.
+- [x] Plain-English summary (≤5 lines) + 1–3 key code spots (`path:start-end`) shared for human review.
+- [x] Exact local run commands provided.
 - [ ] **HARD STOP:** Wait for explicit human approval before starting M2. *(Use `brief` before merging; `session-handoff` when clearing context.)*
+
+## 6. Observed Verification Results (2026-12-29)
+
+- **Backend tests (`.\.venv\Scripts\pytest.exe backend/tests -v` against PostgreSQL 16):** **`17 passed, 4 warnings in 59.06s`** (0 failed).
+- **Vision tests (on merged `main`):** **`39 passed in 6.33s`**.
+- **Frontend tests & build:** `npm --prefix frontend test -- --run` → **`3 passed in 9.95s`**; `npm --prefix frontend run build` → **`dist/assets/index-DzCtp2vS.js 231.22 kB` (`621ms`)**.
+- **Docker Compose stack:** `postgres` (`postgres:16-alpine`, healthy), `backend` (healthy, `db_ok: true`), `frontend` (HTTP `200` on `localhost:5173`).
+- **Alembic & double demo seed:** `alembic upgrade head` applied `0001_initial_schema` (all 18 tables); `demo_seed --days 60 --seed 42` ran twice idempotently on store `90591b6e-6e32-5cd3-bc6e-86b7652cc0fb`.
+- **Licence audit:** `BLOCKED_FOUND: []` across all 49 Python distributions (`asyncpg` Apache-2.0, `pg8000` BSD-3-Clause, zero `psycopg`/LGPL/GPL/AGPL/`ultralytics`) and all 12 direct frontend packages (`MIT` / `Apache-2.0`).
