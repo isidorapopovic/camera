@@ -1,115 +1,114 @@
-# ShelfSense — Session Handoff (Pre-M0 / Spec Kit Complete)
+# ShelfSense — Session Handoff (Milestone 0 Complete — Awaiting Approval Before M1)
 
-> **Status:** Documentation & planning complete. **Milestone 0 has NOT started** (0/6 tasks executed; paused awaiting explicit user `"Go"` and answers to 4 blocking questions). Zero application code exists yet.
+> **Status:** **Milestone 0 (`M0-vision-cli-spike.md`) implementation, TDD tests, licence audit, and real CPU benchmark are COMPLETE.** Paused at the M0 Stop Gate awaiting explicit human approval before starting **Milestone 1**.
 
 ---
 
 ## 1. Current State Snapshot
 
-### Completed
-- **Full Spec Kit (16 markdown files):**
-  - Root: `AGENTS.md`, `GLOSSARY.md`, `LICENSES.md`
-  - Architecture & design specs: `specs/00-product-brief.md`, `specs/01-architecture.md`, `specs/02-domain-and-schema.md`, `specs/03-vision-interfaces.md`, `specs/04-analytics-and-promos.md`
-  - Modular milestone specs: `specs/tasks/M0-vision-cli-spike.md` through `specs/tasks/M7-rtsp-privacy-pilot.md`
-- **Host environment inspection:** completed (see Section 2).
-
-### Not Started / Absent
-- **Milestone 0 (`specs/tasks/M0-vision-cli-spike.md`):** 0/6 tasks implemented or checked off.
-- **Application code & tests:** None. No `/vision`, `/backend`, `/frontend`, `/deploy`, or `/tests` directories exist.
-- **Git & Python env:** No `.git` repo, no `.gitignore`, no `.venv`, no downloaded `.onnx` weights, no `pytest` run executed yet.
-- **Untouched external folder:** `antigravity-skills/` remains in the workspace root (planned for `.gitignore` once `git init` runs).
+- **Git:**
+  - Repo initialized at root (`user.name="ShelfSense Dev"`, `user.email="shelfsense-dev@local.invalid"` local config).
+  - Baseline Spec Kit commit on `main`: `b09eb63`.
+  - Active branch: **`milestone/m0-vision-spike`** (commits `45b540e`..`91b8ee3` + M0 closeout commit).
+  - `.gitignore` excludes `antigravity-skills/`, `.venv/`, `models/`, `*.onnx`, `*.mp4`, `local_clips/`, `.env`, `*.db`, `eval_report*.json`.
+- **Completed in M0 (`vision/`):**
+  - `vision/pyproject.toml`, `vision/src/vision/models.py`, `vision/src/vision/interfaces.py`
+  - `vision/src/vision/analytics/{line_crosser,dwell_tracker,hysteresis}.py`
+  - `vision/src/vision/privacy/blur.py` (`PersonBlurFilter`)
+  - `vision/src/vision/shelf/reference_v1.py` (`ReferenceCompareV1`)
+  - `vision/src/vision/sources/file_source.py` (`FileVideoSource`, drift-free PTS schedule, zero drops)
+  - `vision/src/vision/detectors/yolox_onnx.py` (`YoloxOnnxDetector`, Apache-2.0, `CUDAExecutionProvider` → `CPUExecutionProvider` fallback)
+  - `vision/src/vision/trackers/bytetrack.py` (in-repo MIT ByteTrack port, `numpy` + `scipy`, zero ReID, ephemeral random `track_session_id`)
+  - `vision/src/vision/eval.py` (`python -m vision.eval` CLI harness + `--synthetic-bench`)
+  - `vision/tests/` (contract + unit suites + `fakes.py`): **`39 passed in 5.08s`**
+  - Reserved empty directories for M1+: `backend/.gitkeep`, `frontend/.gitkeep`, `deploy/.gitkeep`, `tests/.gitkeep`
+- **Verified Licences (`LICENSES.md`):**
+  - `models/yolox_s.onnx` (`Megvii-BaseDetection/YOLOX` `0.1.1rc0`, 35,858,002 B, SHA-256 `C5C2D13E59AE883E6AF3B45DAEA64AF4833A4951C92D116EC270D9DDBE998063`, **Apache-2.0**).
+  - `ByteTrack` algorithm (**MIT**); all 19 `.venv` packages permissive (`MIT`, `Apache-2.0`, `BSD-*`, `PSF-2.0`). `ultralytics` confirmed **absent**.
+  - M1 DB drivers locked to pure-permissive **`asyncpg` (Apache-2.0)** + **`pg8000` (BSD-3-Clause)** — zero LGPL `psycopg`.
 
 ---
 
-## 2. Host Environment Verified
+## 2. Measured M0 CPU Benchmark (2026-12-29)
 
-| Item | Observed Value |
+Command: `.\.venv\Scripts\python.exe -m vision.eval --synthetic-bench --detector yolox_s_onnx --model-path models/yolox_s.onnx --person-fps 6.0 --shelf-interval-sec 45 --duration-sec 10 --out eval_report_m0.json`
+
+| Metric | Observed Value |
 |---|---|
-| OS / Shell | Windows, PowerShell 5.1 |
-| Python | `3.13.3` (`C:\Program Files\Python313\python.exe`, standard CPython `cp313`) |
-| `uv` | Installed (`C:\Users\IsidoraPopovicLUKOWA\.local\bin\uv.exe`) |
-| `git` | `2.47.0.windows.1` |
-| GPU (`nvidia-smi`) | Not found → **CPU-only host** (`CPUExecutionProvider`; keep `CUDAExecutionProvider` fallback wired) |
+| Host | `Windows-11-10.0.26300-SP0`, Python `3.13.3`, 12 CPUs, `15.65 GB` RAM |
+| Execution Provider | `CPUExecutionProvider` (no GPU detected) |
+| `model_load_ms` | `312.27 ms` |
+| `frames_processed` / `frames_dropped` | `60` / `0` (`18.455 s` wall) |
+| `processing_fps` | **`3.25 FPS`** *(below `6.0 FPS` target on CPU — flag for `YOLOX-Nano` / thread / GPU tuning)* |
+| `inference_ms_p50` / `inference_ms_p95` | **`132.39 ms`** / **`878.68 ms`** |
+| `peak_memory_rss_mb` | **`229.19 MB`** |
+| Real-store accuracy (Brief §5 goals) | **`UNMEASURED — pending consented local retail footage`** |
 
 ---
 
-## 3. Architectural & Domain Decisions Locked in Spec Kit
+## 3. Locked Decisions Recorded in Specs
 
-- **Resolved build order (`specs/01-architecture.md` §7):** **Milestone 0 (Vision CLI Feasibility Spike)** runs *before* Milestone 1 (DB, auth, dashboard), overriding Project Brief §13 per Technical Design §8.
-- **Vision stack (`specs/03-vision-interfaces.md`, `LICENSES.md`):**
-  - Default detector candidate: **`YOLOX-S` ONNX** (`Megvii-BaseDetection/YOLOX`, release `0.1.1rc0`, `yolox_s.onnx`, Apache-2.0) behind `@runtime_checkable` `Detector` Protocol (`RT-DETR-R18` Apache-2.0 swap candidate if crowd accuracy misses targets).
-  - Blocked: `ultralytics` YOLOv8/v11/RT-DETR (`AGPL-3.0`).
-  - Tracker recommendation: Lightweight in-repo **MIT ByteTrack** (`numpy` + `scipy` BSD-3-Clause) with zero ReID/appearance embeddings and ephemeral random `track_session_id` UUIDs.
-  - Runtime: ONNX Runtime (`CUDAExecutionProvider` → `CPUExecutionProvider` fallback).
-  - Sampling: `target_person_fps = 6.0` (5–10 configurable), `shelf_check_interval_sec = 45` (30–60 configurable); live RTSP bounded `Queue(maxsize=2)` drop-oldest; recorded MP4 deterministic `video_pts` pull with zero drops.
-- **Backend, DB & transport (`specs/01-architecture.md`, `specs/02-domain-and-schema.md`):**
-  - Single-host Docker Compose monolith: decoupled `/vision` worker → SQLite WAL offline buffer → idempotent `POST /api/v1/ingest/events` (+ `/api/v1/ingest/heartbeat`) → FastAPI → PostgreSQL → SSE `GET /api/v1/alerts/stream` → React TS dashboard behind Caddy local TLS.
-  - Schema: **13 core domain tables** (`store`, `user`, `camera`, `zone`, `product`, `zone_product`, `visit_event`, `dwell_event`, `shelf_observation`, `alert`, `sales_transaction`, `sales_line`, `promotion_suggestion`) + 4 supporting/aggregate tables (`shelf_reference`, `sales_import_batch`, `hourly_store_metric`, `hourly_zone_metric`) + `user_session`.
-  - Auth: `Argon2id` + `HttpOnly`/`SameSite=Lax` DB-backed cookie sessions (`owner`/`staff` RBAC); `INGEST_API_KEY` bearer token strictly for `/api/v1/ingest/*`.
-  - Time & geometry: UTC `TIMESTAMPTZ` storage + `store.timezone` display; normalized `[0.0, 1.0]` zone polygons/lines.
-- **Privacy & honesty guardrails (`AGENTS.md`, `specs/00-product-brief.md`):**
-  - Local-only processing; no raw video saved by default; mandatory `PrivacyFilter.blur_persons` before writing any reference or alert image.
-  - No facial recognition, biometrics, ReID, demographics, emotion, gaze, or theft accusations.
-  - Unknown/offline/occluded/moved states emit `UNKNOWN` (never `0` visits or `EMPTY` shelf).
-  - Measured facts only; all Brief §5 targets (`<10%` count error, `>=90%` empty-shelf recall, `>=80%` precision, `<=5 min` latency) are goals to measure, not guarantees.
-  - Mandatory disclaimers for zone attention-vs-sales ("not an individual conversion rate") and promotions ("comparison period required").
+All 7 edge cases are recorded in `specs/04-analytics-and-promos.md` §6:
+1. Multi-zone SKU sales: `zone_product.is_primary = TRUE` + UI shared-SKU badge on secondary zones.
+2. Sales CSV returns: accept negative `quantity` (subtract returns); atomic batch rollback + `?dry_run=true`.
+3. Long shelf occlusion (`> 600s`): transition to `UNKNOWN`, **reset** pending open/close counters, emit `camera_degraded`.
+4. False-alarm cooldown (`7200s`): suppress same-or-lower severity for 2h (`shelf_low` false alarm still allows `shelf_empty` escalation).
+5. Holidays / closed days: `closed_dates` (`YYYY-MM-DD` array inside `store.open_hours_json`).
+6. Crowd track stitching: tight defaults **`stitch_window_sec = 2.5`**, **`stitch_radius_norm = 0.06`**.
+7. Alert snapshots: **ON by default** only after mandatory `PersonBlurFilter.blur_persons`, configurable OFF in Settings, 30-day retention purge.
 
 ---
 
-## 4. How to Run the Stack Right Now
-
-**No runnable application stack exists yet** (documentation-only phase). To inspect the Spec Kit and confirm local tooling in PowerShell:
+## 4. How to Run Milestone 0 Right Now
 
 ```powershell
-# Inspect workspace root and spec files
-Get-ChildItem -Force -Path "c:\Users\IsidoraPopovicLUKOWA\Downloads\camera"
-Get-ChildItem -Recurse -File -Path "c:\Users\IsidoraPopovicLUKOWA\Downloads\camera\specs" | Select-Object FullName, Length
+# Run full deterministic unit & contract suite (+ YOLOX CPU smoke test)
+.\.venv\Scripts\pytest.exe vision/tests -v
 
-# Confirm Python / uv / Git
-python --version; where.exe uv; git --version
+# Re-run real YOLOX-S CPU synthetic benchmark (deletes temp MP4 automatically)
+.\.venv\Scripts\python.exe -m vision.eval `
+  --synthetic-bench `
+  --detector yolox_s_onnx `
+  --model-path models/yolox_s.onnx `
+  --person-fps 6.0 `
+  --shelf-interval-sec 45 `
+  --duration-sec 10 `
+  --out eval_report_m0.json
+
+# Run against consented local retail footage (keep clips in gitignored local_clips/)
+.\.venv\Scripts\python.exe -m vision.eval `
+  --clip local_clips\store_01.mp4 `
+  --zones local_clips\store_01.zones.json `
+  --references local_clips\store_01.refs.json `
+  --ground-truth local_clips\store_01.gt.json `
+  --detector yolox_s_onnx `
+  --model-path models/yolox_s.onnx `
+  --person-fps 6.0 `
+  --shelf-interval-sec 45 `
+  --out eval_report_local.json
 ```
 
 ---
 
-## 5. Open Questions, Pending Approvals & Unverified Items
+## 5. Unimplemented, Mocked & Unverified Items
 
-### Blocking Questions for Milestone 0 (Await User Decision)
-1. **Local test clip:** Is there a consented retail/shelf MP4 clip + `ground_truth.json` outside Git for M0? *(Default: run real `yolox_s.onnx` CPU benchmark on a locally generated synthetic video and report real-store accuracy as pending consented footage.)*
-2. **Git setup:** Run `git init` at repo root (ignoring `antigravity-skills/`), commit Spec Kit on `main`, and build M0 on `milestone/m0-vision-spike`? *(Default: yes.)*
-3. **ByteTrack implementation:** Lightweight in-repo MIT ByteTrack (`numpy` + `scipy`) vs. Roboflow `supervision` (MIT)? *(Default: in-repo MIT ByteTrack.)*
-4. **Network downloads:** Confirm approval to install Python deps via `uv` and download `yolox_s.onnx` (~35 MB) into gitignored `models/yolox_s.onnx`.
-
-### Unverified / Not Yet Checked
-- Upstream `LICENSE` text and exact SHA-256 checksum for `yolox_s.onnx` (not downloaded yet; logged as `Planned — verify before install` in `LICENSES.md`).
-- Python package versions/licences in `LICENSES.md` (`opencv-python-headless`, `onnxruntime`, `numpy`, `scipy`, `pydantic`, `psutil`, `pytest`, etc.).
-- `psycopg` v3 dynamic `LGPL-3.0` acceptability (needed before **M1**, flagged `Needs review before install` in `LICENSES.md`).
-- All runtime accuracy, FPS, latency, RAM, and camera-capacity numbers (zero code/benchmarks run yet).
-
-### 7 Deferred Edge Cases (for M3–M6, `specs/04-analytics-and-promos.md` §6)
-1. Multi-zone SKU sales attribution (`is_primary = TRUE` + shared badge vs. even split).
-2. Sales CSV negative quantities (returns/refunds) and atomic vs. opt-in partial import.
-3. Prolonged shelf occlusion (`> 600s`): keep counters frozen vs. reset after warning.
-4. `false_alarm` cooldown scope (same severity vs. whole shelf) & duration (`7200s` vs. 24h).
-5. Per-date holiday closed-day overrides for `store.open_hours_json`.
-6. Dense-crowd spatial stitching aggressiveness (`4.0s`/`0.08` vs. `2.0s`/`0.06`).
-7. Optional person-blurred alert snapshots: default `on` vs. `off`.
+- **Unmeasured (real data needed):** Visitor count error (`<10%` goal), empty-shelf recall (`>=90%` goal), alert precision (`>=80%` goal), empty-shelf alert latency (`<=5 min` goal), and performance under crowds/poor lighting/occlusion/moved cameras — no consented retail video attached yet.
+- **CPU throughput finding:** `YOLOX-S` hit `3.25 FPS` (`132.39 ms` P50, `878.68 ms` P95) vs `target_person_fps = 6.0`. Benchmark `YOLOX-Nano`, ONNX Runtime `intra_op_num_threads`, or GPU before pilot deployment.
+- **Mocked / test-only doubles:** `FakeVideoSource`, `FakeDetector`, `FakeTracker`, `FakeShelfChecker`, `FakePrivacyFilter`, `InMemoryEventBuffer` (`vision/tests/fakes.py`), and `_NullFakeDetector` (`--detector fake`).
+- **Not yet built (M1–M7):** FastAPI backend, PostgreSQL schema/migrations, Docker Compose, auth/RBAC, Demo Mode seeder, React dashboard, SQLite offline buffer, SSE alerts, CSV sales import, promo engine, RTSP source, Caddy TLS, retention purge.
 
 ---
 
-## 6. Exact Prompt to Start Milestone 0 Cleanly
-
-Copy and paste into a fresh session (editing the 4 decision lines if you want to override defaults):
+## 6. Exact Prompt to Start Milestone 1 Cleanly (After Approving M0)
 
 ```text
-Go — start **Milestone 0 (Vision CLI Feasibility Spike)** using `executing-plans`, `test-driven-development`, and `verification-before-completion`.
+M0 approved. Start **Milestone 1 (`specs/tasks/M1-foundation-db-auth.md`)** using `executing-plans`, `test-driven-development`, and `verification-before-completion`.
 
-Read `AGENTS.md`, `SESSION_HANDOFF.md`, `LICENSES.md`, `specs/03-vision-interfaces.md`, `specs/04-analytics-and-promos.md`, and `specs/tasks/M0-vision-cli-spike.md`.
+Read `AGENTS.md`, `SESSION_HANDOFF.md`, `LICENSES.md`, `specs/01-architecture.md`, `specs/02-domain-and-schema.md`, and `specs/tasks/M1-foundation-db-auth.md`.
 
-Decisions on the 4 M0 blocking questions:
-1. Local test clip: [Use default: synthetic temp MP4 + real yolox_s.onnx CPU benchmark; mark real-store accuracy pending consented footage — OR paste local clip + ground_truth.json paths outside Git]
-2. Git setup: Yes — run `git init`, add `antigravity-skills/` to `.gitignore`, commit the Spec Kit baseline on `main`, and work on branch `milestone/m0-vision-spike`.
-3. ByteTrack: Yes — lightweight in-repo MIT ByteTrack (`numpy` + `scipy`, zero ReID/appearance embeddings, random ephemeral `track_session_id`).
-4. Downloads: Yes — install Python dependencies via `uv` into `.venv` and download official Megvii `YOLOX-S` release `0.1.1rc0` `yolox_s.onnx` into gitignored `models/yolox_s.onnx`, logging its verified Apache-2.0 licence and SHA-256 in `LICENSES.md`.
-
-Execute M0 Tasks 1–6 strictly RED -> GREEN TDD, run the full verification commands, update `specs/tasks/M0-vision-cli-spike.md` checkboxes with fresh observed outputs, and stop at the M0 Stop Gate for my approval. Do NOT start M1.
+Key locked notes:
+- Merge or branch cleanly from `milestone/m0-vision-spike` -> `milestone/m1-foundation-db-auth`.
+- Use pure-permissive Postgres drivers (`asyncpg` Apache-2.0 + `pg8000` BSD-3-Clause for Alembic) — zero LGPL `psycopg`.
+- Migrate all 13 core domain tables + 4 supporting/aggregate tables + `user_session` in `0001_initial_schema.py`.
+- Follow strict RED -> GREEN TDD, verify licences in `LICENSES.md` before installing backend/frontend deps, update `M1-foundation-db-auth.md` and `SESSION_HANDOFF.md`, and HARD STOP at the M1 Stop Gate for my review.
 ```

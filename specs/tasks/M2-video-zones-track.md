@@ -90,6 +90,7 @@
 - [ ] **Step 5: Commit** — `git commit -m "feat(backend): add mandatory person-blurred camera snapshot capture"`
 
 ### Task 3: Vision Worker Orchestrator & Heartbeat Endpoint
+> **M0 CPU Note:** `yolox_s.onnx` (`640×640`) measured `3.25 FPS` (`132.39 ms` P50, `878.68 ms` P95) on CPU-only `CPUExecutionProvider`. Expose ONNX Runtime `intra_op_num_threads` config and benchmark Apache-2.0 `yolox_tiny.onnx` / `yolox_nano.onnx` (`416×416`) when tuning live worker cadence.
 **Files:**
 - Create: `backend/src/backend/api/v1/ingest.py` (`POST /api/v1/ingest/heartbeat` only in M2; `/events` added in M3)
 - Create: `vision/src/vision/config_client.py`

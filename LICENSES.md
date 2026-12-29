@@ -23,22 +23,25 @@ ShelfSense requires permissive, commercially usable licences for **both source c
 
 | Model | Role | Source URL | Code Licence | Weight Licence | SHA-256 | Status | Verified Date | Notes |
 |---|---|---|---|---|---|---|---|---|
-| `YOLOX-S` | Person detector (Milestone 0 default candidate) | TBD (Megvii-BaseDetection/YOLOX) | Apache-2.0 (expected) | Verify release asset | TBD | `Planned — verify before install` | — | Export to ONNX; verify COCO weights commercial terms |
+| `YOLOX-S` | Person detector (Milestone 0 default) | https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_s.onnx | Apache-2.0 (verified `LICENSE`) | Apache-2.0 (Megvii official release `0.1.1rc0`) | `C5C2D13E59AE883E6AF3B45DAEA64AF4833A4951C92D116EC270D9DDBE998063` | `Approved` | 2026-12-29 | 35,858,002 B; ONNX input `[1,3,640,640]`, output `[1,8400,85]`; COCO-pretrained |
 | `YOLOX-Nano` | Lightweight CPU person detector candidate | TBD (Megvii-BaseDetection/YOLOX) | Apache-2.0 (expected) | Verify release asset | TBD | `Planned — verify before install` | — | Lower accuracy than YOLOX-S; benchmark on target CPU |
 | `RT-DETR-R18` / `RT-DETRv2-R18` | Crowd-accuracy swap candidate | TBD (PaddleDetection / HuggingFace PekingU) | Apache-2.0 (expected) | Verify model card | TBD | `Planned — verify before install` | — | Do **not** pull from `ultralytics` |
-| `ByteTrack` | Multi-object tracker | TBD (standalone MIT impl) | MIT (expected) | N/A (algorithmic) | N/A | `Planned — verify before install` | — | Confirm no bundled AGPL detector code |
+| `ByteTrack` (in-repo port) | Multi-object tracker | https://github.com/FoundationVision/ByteTrack (algorithm) | MIT (verified `LICENSE`) | N/A (algorithmic) | N/A | `Approved` | 2026-12-29 | Pure motion/IoU via `numpy` + `scipy`; zero ReID; ephemeral `track_session_id` |
 | `ultralytics` (YOLOv8/v11) | Disallowed reference | https://github.com/ultralytics/ultralytics | AGPL-3.0 | AGPL-3.0 | N/A | `Blocked` | — | Excluded unless owner supplies commercial licence |
 
 ## 2. Core Python Dependencies (Vision & Backend)
 
 | Package | Service | Licence | Version | Status | Verified Date | Notes |
 |---|---|---|---|---|---|---|
-| `opencv-python-headless` | `/vision` | Apache-2.0 (expected) | TBD | `Planned — verify before install` | — | Check bundled wheel codecs (avoid GPL ffmpeg builds) |
-| `onnxruntime` / `onnxruntime-gpu` | `/vision` | MIT (expected) | TBD | `Planned — verify before install` | — | CPU default, CUDA optional |
-| `numpy` | `/vision` | BSD-3-Clause (expected) | TBD | `Planned — verify before install` | — | — |
-| `scipy` | `/vision` | BSD-3-Clause (expected) | TBD | `Planned — verify before install` | — | ByteTrack Hungarian assignment |
-| `psutil` | `/vision` | BSD-3-Clause (expected) | TBD | `Planned — verify before install` | — | RSS RAM / CPU telemetry |
-| `pydantic` | `/vision`, `/backend` | MIT (expected) | TBD | `Planned — verify before install` | — | — |
+| `opencv-python-headless` | `/vision` | Apache-2.0 | `5.1.0.95` | `Approved` | 2026-12-29 | Verified via wheel metadata; headless build |
+| `onnxruntime` | `/vision` | MIT | `1.32.0` | `Approved` | 2026-12-29 | CPU default (`CPUExecutionProvider`); `onnxruntime-gpu` optional |
+| `numpy` | `/vision` | BSD-3-Clause (plus 0BSD/MIT/CC0-1.0 components) | `2.6.0` | `Approved` | 2026-12-29 | Verified via wheel metadata |
+| `scipy` | `/vision` | BSD-3-Clause (SciPy/Enthought) | `1.18.1` | `Approved` | 2026-12-29 | ByteTrack Hungarian assignment |
+| `psutil` | `/vision` | BSD-3-Clause | `7.2.2` | `Approved` | 2026-12-29 | RSS RAM / CPU telemetry |
+| `pydantic` | `/vision`, `/backend` | MIT | `2.14.4` | `Approved` | 2026-12-29 | Verified (`pydantic-core==2.50.5` MIT) |
+| `flatbuffers` | `/vision` (trans.) | Apache-2.0 | `26.12.11` | `Approved` | 2026-12-29 | Transitive dep of `onnxruntime` |
+| `protobuf` | `/vision` (trans.) | BSD-3-Clause | `7.37.1` | `Approved` | 2026-12-29 | Transitive dep of `onnxruntime` |
+| `pytest` | `/vision`, `/tests` | MIT | `9.2.0` | `Approved` | 2026-12-29 | Dev/test (`iniconfig` MIT, `pluggy` MIT, `colorama` BSD, `packaging` Apache-2.0/BSD-2-Clause, `Pygments` BSD-2-Clause) |
 | `fastapi` | `/backend` | MIT (expected) | TBD | `Planned — verify before install` | — | — |
 | `uvicorn` | `/backend` | BSD-3-Clause (expected) | TBD | `Planned — verify before install` | — | — |
 | `sqlalchemy` | `/backend` | MIT (expected) | TBD | `Planned — verify before install` | — | — |
@@ -46,7 +49,7 @@ ShelfSense requires permissive, commercially usable licences for **both source c
 | `asyncpg` | `/backend` | Apache-2.0 (expected) | TBD | `Planned — verify before install` | — | Pure-permissive async Postgres driver (replaces LGPL `psycopg`) |
 | `pg8000` | `/backend` | BSD-3-Clause (expected) | TBD | `Planned — verify before install` | — | Pure-permissive sync Postgres driver for Alembic (zero LGPL) |
 | `argon2-cffi` | `/backend` | MIT (expected) | TBD | `Planned — verify before install` | — | Password hashing (`Argon2id`) |
-| `pytest` | `/tests` | MIT (expected) | TBD | `Planned — verify before install` | — | Dev/test dependency |
+| `pytest` | `/tests` | MIT | `9.2.0` | `Approved` | 2026-12-29 | Dev/test dependency |
 
 ## 3. Frontend & Infrastructure Dependencies
 

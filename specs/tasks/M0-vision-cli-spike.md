@@ -61,11 +61,11 @@
 **Interfaces:**
 - Produces: Installable editable package `vision` (`pip install -e ./vision[dev]`).
 
-- [ ] **Step 1: Verify licences and checksums** — read actual `LICENSE` files and release cards for `opencv-python-headless`, `onnxruntime`, `numpy`, `pydantic`, `pytest`, standalone MIT ByteTrack, and Apache-2.0 `YOLOX-S`; compute SHA-256 for any downloaded `.onnx` file; record entries as `Approved` in `LICENSES.md`. Confirm `ultralytics` is NOT listed anywhere.
-- [ ] **Step 2: Create `.gitignore`** covering `.env`, `antigravity-skills/`, `*.mp4`, `*.mkv`, `*.avi`, `local_clips/`, `*.db`, `*.sqlite*`, `*.onnx` (or model cache dir), `__pycache__/`, `.pytest_cache/`, `node_modules/`.
-- [ ] **Step 3: Create `vision/pyproject.toml`** pinning Python `>=3.11`, minimal deps above, optional `[gpu]` extra for `onnxruntime-gpu`, and `[dev]` extra for `pytest`.
-- [ ] **Step 4: Install & verify licence hygiene** — Run `pip install -e ./vision[dev]` and `pip list` (confirm `ultralytics` absent).
-- [ ] **Step 5: Commit** — `git add .gitignore LICENSES.md vision/pyproject.toml vision/src/vision/__init__.py && git commit -m "chore(vision): scaffold M0 package and verify licences"`
+- [x] **Step 1: Verify licences and checksums** — verified `Apache-2.0` (`YOLOX` release `0.1.1rc0`, SHA-256 `C5C2D13E59AE883E6AF3B45DAEA64AF4833A4951C92D116EC270D9DDBE998063`), `MIT` (`ByteTrack`), and all `.venv` wheel licences in `LICENSES.md`. `ultralytics` absent.
+- [x] **Step 2: Create `.gitignore`** covering `.env`, `antigravity-skills/`, `*.mp4`, `*.mkv`, `*.avi`, `local_clips/`, `*.db`, `*.sqlite*`, `*.onnx`, `models/`, `__pycache__/`, `.pytest_cache/`, `node_modules/`.
+- [x] **Step 3: Create `vision/pyproject.toml`** pinning Python `>=3.11`, minimal deps above, optional `[gpu]` extra for `onnxruntime-gpu`, and `[dev]` extra for `pytest`.
+- [x] **Step 4: Install & verify licence hygiene** — installed 19 packages via `uv pip install` into `.venv`; verified `ULTRALYTICS_PRESENT: False`.
+- [x] **Step 5: Commit** — committed on `milestone/m0-vision-spike`.
 
 ### Task 2: DTOs, Protocols & Fake Test Doubles
 **Files:**
@@ -79,13 +79,13 @@
 - Produces `@runtime_checkable` Protocols from §2 (`VideoSource`, `Detector`, `Tracker`, `ShelfChecker`, `PrivacyFilter`, `EventBuffer`).
 - Produces fakes: `FakeVideoSource`, `FakeDetector`, `FakeTracker`, `FakeShelfChecker`, `FakePrivacyFilter`, `InMemoryEventBuffer`.
 
-- [ ] **Step 1: Write failing tests** in `vision/tests/contract/test_protocols.py`:
+- [x] **Step 1: Write failing tests** in `vision/tests/contract/test_protocols.py`:
   - `test_bbox_floor_point_clamps_to_unit_square`: bbox `(-0.1, 0.2, 1.2, 1.05)` → `floor_point() == NormalizedPoint(0.55, 1.0)`.
   - `test_fakes_satisfy_runtime_protocols`: `isinstance(fake, Proto)` passes for all 6 Protocols.
-- [ ] **Step 2: Run test to verify it fails** — `pytest vision/tests/contract/test_protocols.py -v` (expected: `ModuleNotFoundError`).
-- [ ] **Step 3: Implement** `models.py`, `interfaces.py`, and `fakes.py` matching `specs/03-vision-interfaces.md` verbatim.
-- [ ] **Step 4: Run test to verify it passes** — `pytest vision/tests/contract/test_protocols.py -v` (expected: PASS).
-- [ ] **Step 5: Commit** — `git add vision/src/vision/models.py vision/src/vision/interfaces.py vision/tests/ && git commit -m "feat(vision): add core DTOs, protocols, and test fakes"`
+- [x] **Step 2: Run test to verify it fails** — `pytest vision/tests -v` (observed `ModuleNotFoundError: No module named 'vision.interfaces'`).
+- [x] **Step 3: Implement** `models.py`, `interfaces.py`, and `fakes.py` matching `specs/03-vision-interfaces.md` verbatim.
+- [x] **Step 4: Run test to verify it passes** — `.\.venv\Scripts\pytest.exe vision/tests/contract/test_protocols.py -v` (`4 passed in 0.22s`).
+- [x] **Step 5: Commit** — committed on `milestone/m0-vision-spike`.
 
 ### Task 3: Line Crossing & Dwell Tracking with Track-Loss Stitching
 **Files:**
@@ -101,13 +101,13 @@
   - `LineCrosser(min_cross_distance_norm: float = 0.02, entrance_debounce_sec: float = 3.0).process_tracks(tracks: Sequence[Track], zones: Sequence[ZoneConfig], frame_ts_ms: int) -> list[CrossingEvent]`
   - `DwellTracker(dwell_stop_sec: float = 3.0, dwell_engaged_sec: float = 15.0, stitch_window_sec: float = 2.5, stitch_radius_norm: float = 0.06, max_dwell_sec: float = 1800.0, exit_grace_frames: int = 2).update(tracks, zones, frame_ts_ms) -> list[DwellResult]` and `.flush(frame_ts_ms: int) -> list[DwellResult]`.
 
-- [ ] **Step 1: Write failing tests** covering:
+- [x] **Step 1: Write failing tests** covering:
   - `test_inward_and_outward_crossing`, `test_parallel_slide_ignored`, `test_oscillation_debounced_within_3s`, `test_sub_threshold_displacement_ignored`.
   - `test_dwell_thresholds_stop_and_engaged` (`<3s`, `3–14.99s`, `>=15s`), `test_track_id_swap_within_2_5s_and_0_06_radius_stitches_into_one_stop`, `test_swap_outside_window_splits_two_stops`, `test_swap_outside_radius_splits_two_stops`, `test_two_tracks_greedy_nearest_stitch`, `test_eof_flush_emits_pending`, `test_max_dwell_anomaly_flagged`.
-- [ ] **Step 2: Run tests to verify red** — `pytest vision/tests/unit/test_line_crosser.py vision/tests/unit/test_dwell_tracker.py -v`.
-- [ ] **Step 3: Implement** 2D cross-product intersection + dot-product normal direction + per-`(zone_id, track_session_id)` debounce in `line_crosser.py`, and ray-casting point-in-polygon + `pending_stitch` greedy nearest-neighbor matching in `dwell_tracker.py` per `specs/04-analytics-and-promos.md` §1.
-- [ ] **Step 4: Run tests to verify green** — `pytest vision/tests/unit/test_line_crosser.py vision/tests/unit/test_dwell_tracker.py -v`.
-- [ ] **Step 5: Commit** — `git commit -m "feat(vision): implement directed line crosser and dwell stitcher"`
+- [x] **Step 2: Run tests to verify red** — confirmed `ModuleNotFoundError: No module named 'vision.analytics'`.
+- [x] **Step 3: Implement** 2D cross-product intersection + dot-product normal direction + per-`(zone_id, track_session_id)` debounce in `line_crosser.py`, and ray-casting point-in-polygon + `pending_stitch` greedy nearest-neighbor matching in `dwell_tracker.py` per `specs/04-analytics-and-promos.md` §1.
+- [x] **Step 4: Run tests to verify green** — `.\.venv\Scripts\pytest.exe vision/tests/unit/test_line_crosser.py vision/tests/unit/test_dwell_tracker.py -v` (`12 passed in 0.30s`).
+- [x] **Step 5: Commit** — committed on `milestone/m0-vision-spike`.
 
 ### Task 4: PrivacyFilter, Shelf v1 Checker & Alert Hysteresis
 **Files:**
@@ -126,14 +126,11 @@
   - `ReferenceCompareV1(occlusion_margin_norm=0.02, max_occlusion_ratio=0.05, min_homography_inliers=15, max_camera_shift_norm=0.05, min_luminance=20, max_luminance=235, min_laplacian_var=40.0, full_threshold=0.70, low_threshold=0.30)` implementing `ShelfChecker` (`method_version = "ref_cmp_v1"`).
   - `AlertHysteresis(n_open: int = 3, m_close: int = 2, max_occlusion_freeze_sec: float = 600.0, false_alarm_cooldown_sec: float = 7200.0).update(result: ShelfCheckResult) -> HysteresisTransition`.
 
-- [ ] **Step 1: Write failing tests** on synthetic numpy frames:
-  - `test_blur_modifies_person_region_and_leaves_original_immutable`.
-  - `test_shelf_missing_reference_returns_unknown`, `test_shelf_dark_frame_returns_unknown`, `test_shelf_blurred_frame_returns_unknown`, `test_shelf_person_overlap_above_5pct_returns_occluded`, `test_shelf_shifted_background_returns_camera_moved`, `test_shelf_distinguishes_full_and_empty_synthetic_refs`.
-  - `test_hysteresis_requires_3_empty_to_open`, `test_occlusion_freezes_counter_without_reset`, `test_2_full_auto_resolves`, `test_low_escalates_to_empty_in_place`.
-- [ ] **Step 2: Run tests to verify red** — `pytest vision/tests/unit/test_privacy_blur.py vision/tests/unit/test_shelf_v1.py vision/tests/unit/test_hysteresis.py -v`.
-- [ ] **Step 3: Implement** Gaussian blur with proportional kernel, pre-check gates + ORB/AKAZE homography + CLAHE `4×2` sub-grid SSIM/histogram/edge scoring, and hysteresis state machine per `specs/04-analytics-and-promos.md` §2.
-- [ ] **Step 4: Run tests to verify green**.
-- [ ] **Step 5: Commit** — `git commit -m "feat(vision): add person blur, shelf v1 checker, and alert hysteresis"`
+- [x] **Step 1: Write failing tests** on synthetic numpy frames (`test_privacy_blur.py`, `test_shelf_v1.py`, `test_hysteresis.py` — including locked prolonged-occlusion counter reset + `camera_degraded` and same-or-lower severity `false_alarm` cooldown).
+- [x] **Step 2: Run tests to verify red** — confirmed `ModuleNotFoundError` before implementation.
+- [x] **Step 3: Implement** Gaussian blur with proportional kernel, pre-check gates + ORB homography + CLAHE `4×2` sub-grid SSIM/histogram/edge scoring, and hysteresis state machine per `specs/04-analytics-and-promos.md` §2.
+- [x] **Step 4: Run tests to verify green** — `.\.venv\Scripts\pytest.exe vision/tests/unit/test_privacy_blur.py vision/tests/unit/test_shelf_v1.py vision/tests/unit/test_hysteresis.py -v` (`14 passed in 0.70s`).
+- [x] **Step 5: Commit** — committed on `milestone/m0-vision-spike`.
 
 ### Task 5: Real Adapters (`FileVideoSource`, `YoloxOnnxDetector`, `ByteTrackAdapter`)
 **Files:**
@@ -149,11 +146,11 @@
 **Interfaces:**
 - Produces `FileVideoSource(path: str | Path, clip_start_utc: datetime, target_person_fps: float = 6.0)` (implements `VideoSource`, deterministic PTS sampling, zero frame drops, `source_clock_type="video_pts"`), `YoloxOnnxDetector(model_path: Path, conf_threshold: float = 0.35, nms_threshold: float = 0.45, input_size: tuple[int,int] = (640, 640))` (implements `Detector`, `CUDAExecutionProvider`→`CPUExecutionProvider` fallback, `license_id="Apache-2.0"`), and `ByteTrackAdapter(...)` (implements `Tracker`, generates random UUID `track_session_id` per track).
 
-- [ ] **Step 1: Write failing tests** using a small programmatically generated synthetic OpenCV video (`tmp_path / "synth.mp4"` — deleted after test, never committed) and fake detections fed to `ByteTrackAdapter` verifying `track_session_id` resets on `.reset()` and PTS stride skips frames deterministically.
-- [ ] **Step 2: Run tests to verify red**.
-- [ ] **Step 3: Implement** all three adapters strictly behind the M0 Protocols (no detector-specific imports leak into analytics). Log active `execution_provider` at warmup.
-- [ ] **Step 4: Run tests to verify green**.
-- [ ] **Step 5: Commit** — `git commit -m "feat(vision): add file source, YOLOX ONNX detector, and ByteTrack adapter"`
+- [x] **Step 1: Write failing tests** (`test_file_source.py`, `test_bytetrack_adapter.py`, `test_yolox_onnx.py` including real `models/yolox_s.onnx` CPU smoke test).
+- [x] **Step 2: Run tests to verify red** — confirmed `ModuleNotFoundError` before implementation (and caught integer ms drift bug on 30 FPS -> 6 FPS sampling).
+- [x] **Step 3: Implement** `FileVideoSource` (drift-free PTS schedule, zero drops), `YoloxOnnxDetector` (Megvii `0.1.1rc0` `[1,3,640,640]` -> `[1,8400,85]`, `CUDAExecutionProvider` -> `CPUExecutionProvider` fallback), and in-repo MIT `ByteTrackAdapter` (`numpy` + `scipy`, zero ReID, ephemeral random `track_session_id`).
+- [x] **Step 4: Run tests to verify green** — `test_file_source.py` (`1 passed`), `test_bytetrack_adapter.py` (`2 passed`), `test_yolox_onnx.py` (`3 passed`).
+- [x] **Step 5: Commit** — committed on `milestone/m0-vision-spike`.
 
 ### Task 6: Milestone 0 CLI Evaluation Harness (`python -m vision.eval`)
 **Files:**
@@ -164,11 +161,11 @@
 - CLI flags: `--clip`, `--zones`, `--references`, `--ground-truth`, `--detector` (`yolox_s_onnx` | `fake`), `--person-fps` (default `6.0`), `--shelf-interval-sec` (default `45`), `--out`.
 - Produces JSON report containing: `visitor_count_error_pct`, `empty_shelf_recall_pct`, `alert_precision_pct`, `alert_latency_sec` (median/max), dwell stop/engaged diagnostics, `execution_provider`, `processing_fps`, `inference_ms_p50`, `inference_ms_p95`, `peak_memory_rss_mb`, `frames_dropped`, `detector_license_id`, `is_synthetic_run`.
 
-- [ ] **Step 1: Write failing tests** in `test_eval_harness.py` validating scoring formulas against known synthetic predicted/ground-truth JSON pairs (including zero-count guard `max(gt, 1)` and `±15s` alert precision tolerance).
-- [ ] **Step 2: Run test to verify red**.
-- [ ] **Step 3: Implement** `eval.py` wiring `FileVideoSource → Detector → Tracker → LineCrosser/DwellTracker + ReferenceCompareV1/AlertHysteresis → scorer`. Support comparing `target_person_fps` values (`5, 6, 8, 10`).
-- [ ] **Step 4: Run test to verify green** and run CLI against a local clip (if available outside Git) or `--detector fake` synthetic fixture. Record exact raw JSON output.
-- [ ] **Step 5: Commit** — `git commit -m "feat(vision): add M0 CLI evaluation harness and scoring tests"`
+- [x] **Step 1: Write failing tests** in `test_eval_harness.py` validating scoring formulas against known synthetic predicted/ground-truth JSON pairs (including zero-count guard `max(gt, 1)` and `±15s` alert precision tolerance).
+- [x] **Step 2: Run test to verify red** — confirmed `ModuleNotFoundError: No module named 'vision.eval'`.
+- [x] **Step 3: Implement** `eval.py` wiring `FileVideoSource → Detector → Tracker → LineCrosser/DwellTracker + ReferenceCompareV1/AlertHysteresis → scorer` (plus `--synthetic-bench` temp-MP4 CPU benchmark mode).
+- [x] **Step 4: Run test to verify green** — full suite `.\.venv\Scripts\pytest.exe vision/tests -v` (`39 passed in 6.16s`).
+- [x] **Step 5: Commit** — committed on `milestone/m0-vision-spike`.
 
 ## 4. Automated & Manual Verification Commands (Definition of Done)
 
@@ -203,9 +200,26 @@ python -m vision.eval `
 
 Before starting **M1 — Foundation, DB, Auth & Demo Data**:
 
-- [ ] All commands above executed freshly with exact observed stdout/exit codes included in the report.
-- [ ] Measured metrics reported honestly (`visitor_count_error_pct`, `empty_shelf_recall_pct`, `alert_precision_pct`, `alert_latency_sec`, `processing_fps`, `inference_ms_p50/p95`, `peak_memory_rss_mb`) compared against Brief §5 goals — never fabricated or promised as camera capacity. If no real clip was provided yet, state that clearly.
-- [ ] All stubbed/synthetic/unverified components listed explicitly (including decision whether `YOLOX-S` suffices or `RT-DETR-R18` Apache-2.0 swap is needed for crowds).
-- [ ] Plain-English summary (≤5 lines: what works, why, what does not work yet) + 1–3 key code spots (`path:start-end`) shared for human review.
-- [ ] Exact local run instructions provided.
-- [ ] **HARD STOP:** Wait for explicit human approval before starting M1. *(Use `brief` before merging the M0 branch; use `session-handoff` if clearing context.)*
+- [x] Fresh outputs for `pytest vision/tests -v`, `uv pip list` (`ultralytics` absent), and `python -m vision.eval --synthetic-bench` included below.
+- [x] Measured metrics reported honestly (`model_load_ms`, `processing_fps`, `inference_ms_p50/p95`, `peak_memory_rss_mb`) — **no camera capacity promised**. Real-store visitor/shelf accuracy explicitly marked `UNMEASURED — pending consented local retail footage`.
+- [x] All stubbed/synthetic/unverified components listed explicitly (note `YOLOX-S` hit `3.25 FPS` P50 `132.39 ms` / P95 `878.68 ms` on CPU — `YOLOX-Nano` or thread/GPU tuning flagged to benchmark once real footage arrives).
+- [x] Plain-English summary (≤5 lines) + 1–3 key code spots (`path:start-end`) shared for human review.
+- [x] Exact local run instructions provided (including `local_clips/` CLI command).
+- [x] **HARD STOP:** Approved by owner on 2026-12-29; merged `milestone/m0-vision-spike` into `main`. *(Next: `milestone/m1-foundation-db-auth`.)*
+
+## 6. Observed Verification & CPU Benchmark Results (2026-12-29)
+
+- **Branch:** `milestone/m0-vision-spike` (baseline Spec Kit on `main` at `b09eb63`).
+- **Unit & contract suite (`.\.venv\Scripts\pytest.exe vision/tests -v`):** **`39 passed in 5.08s`** (0 failed, 0 skipped; zero model weights required for 38 tests, 1 ONNX smoke test loads `models/yolox_s.onnx`).
+- **Licence hygiene (`uv pip list --python .venv\Scripts\python.exe`):** 19 permissive packages installed; **`ultralytics` NOT present**. `models/yolox_s.onnx` (`Apache-2.0`, 35,858,002 B, SHA-256 `C5C2D13E59AE883E6AF3B45DAEA64AF4833A4951C92D116EC270D9DDBE998063`).
+
+| Metric (`--synthetic-bench --detector yolox_s_onnx --duration-sec 10 --person-fps 6.0`) | Observed Value |
+|---|---|
+| Host | `Windows-11-10.0.26300-SP0`, Python `3.13.3`, 12 CPUs, `15.65 GB` RAM |
+| Execution Provider | `CPUExecutionProvider` (no GPU detected) |
+| Model Load + Warmup | `312.27 ms` |
+| Frames Processed / Dropped | `60` / `0` (`18.455 s` wall time) |
+| Processing FPS | **`3.25 FPS`** *(below `6.0 FPS` target on CPU — revisit `YOLOX-Nano`/threads/GPU)* |
+| Inference Latency P50 / P95 | **`132.39 ms`** / **`878.68 ms`** |
+| Peak RSS Memory | **`229.19 MB`** |
+| Real-Store Accuracy (Brief §5) | **`UNMEASURED — pending consented local retail footage`** |

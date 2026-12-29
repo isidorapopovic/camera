@@ -314,6 +314,8 @@ class EventBuffer(Protocol):
 
 Verify during Milestone 0 that `6.0 FPS` maintains stable ByteTrack associations for typical walking speeds (~1.2–1.5 m/s). If fast crossings skip past the entrance line or fragment tracks, measure `5`, `6`, `8`, and `10 FPS` side-by-side and record the exact trade-off (count error vs. CPU ms/frame).
 
+> **M0 CPU Benchmark Finding (2026-12-29):** On the 12-core CPU-only Windows host (`CPUExecutionProvider`, `models/yolox_s.onnx` `640×640`), end-to-end throughput measured **`3.25 FPS`** (`132.39 ms` P50, **`878.68 ms` P95 tail**, `229.19 MB` RSS). When wiring the worker in M2/M7, benchmark ONNX Runtime `intra_op_num_threads` tuning and Apache-2.0 `yolox_tiny.onnx` / `yolox_nano.onnx` (`416×416`) alongside `yolox_s.onnx`.
+
 ## 4. Candidate Apache-2.0 Detector & Weight Verification
 
 | Candidate | Source Family | Code Licence | Weight Licence | Typical CPU Profile | Role in ShelfSense |
