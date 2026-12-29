@@ -88,6 +88,7 @@
 - [ ] **Step 5: Commit** — `git commit -m "feat(backend): add configurable 30-day event and snapshot retention purge"`
 
 ### Task 3: ONNX Runtime Before/After Benchmark Tool
+> **M0 CPU Baseline:** `yolox_s.onnx` (`640×640`, `CPUExecutionProvider`) measured `3.25 FPS`, `132.39 ms` P50, `878.68 ms` P95, `229.19 MB` RSS. Compare `intra_op_num_threads` tuning and Apache-2.0 `yolox_tiny.onnx` / `yolox_nano.onnx` (`416×416`) in this benchmark.
 **Files:**
 - Create: `vision/src/vision/benchmark.py`
 - Test: `vision/tests/unit/test_benchmark_cli.py`

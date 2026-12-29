@@ -205,7 +205,7 @@ Before starting **M1 — Foundation, DB, Auth & Demo Data**:
 - [x] All stubbed/synthetic/unverified components listed explicitly (note `YOLOX-S` hit `3.25 FPS` P50 `132.39 ms` / P95 `878.68 ms` on CPU — `YOLOX-Nano` or thread/GPU tuning flagged to benchmark once real footage arrives).
 - [x] Plain-English summary (≤5 lines) + 1–3 key code spots (`path:start-end`) shared for human review.
 - [x] Exact local run instructions provided (including `local_clips/` CLI command).
-- [ ] **HARD STOP:** Wait for explicit human approval before starting M1. *(Use `brief` before merging the M0 branch; use `session-handoff` if clearing context.)*
+- [x] **HARD STOP:** Approved by owner on 2026-12-29; merged `milestone/m0-vision-spike` into `main`. *(Next: `milestone/m1-foundation-db-auth`.)*
 
 ## 6. Observed Verification & CPU Benchmark Results (2026-12-29)
 
