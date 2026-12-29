@@ -146,11 +146,11 @@
 **Interfaces:**
 - Produces `FileVideoSource(path: str | Path, clip_start_utc: datetime, target_person_fps: float = 6.0)` (implements `VideoSource`, deterministic PTS sampling, zero frame drops, `source_clock_type="video_pts"`), `YoloxOnnxDetector(model_path: Path, conf_threshold: float = 0.35, nms_threshold: float = 0.45, input_size: tuple[int,int] = (640, 640))` (implements `Detector`, `CUDAExecutionProvider`→`CPUExecutionProvider` fallback, `license_id="Apache-2.0"`), and `ByteTrackAdapter(...)` (implements `Tracker`, generates random UUID `track_session_id` per track).
 
-- [ ] **Step 1: Write failing tests** using a small programmatically generated synthetic OpenCV video (`tmp_path / "synth.mp4"` — deleted after test, never committed) and fake detections fed to `ByteTrackAdapter` verifying `track_session_id` resets on `.reset()` and PTS stride skips frames deterministically.
-- [ ] **Step 2: Run tests to verify red**.
-- [ ] **Step 3: Implement** all three adapters strictly behind the M0 Protocols (no detector-specific imports leak into analytics). Log active `execution_provider` at warmup.
-- [ ] **Step 4: Run tests to verify green**.
-- [ ] **Step 5: Commit** — `git commit -m "feat(vision): add file source, YOLOX ONNX detector, and ByteTrack adapter"`
+- [x] **Step 1: Write failing tests** (`test_file_source.py`, `test_bytetrack_adapter.py`, `test_yolox_onnx.py` including real `models/yolox_s.onnx` CPU smoke test).
+- [x] **Step 2: Run tests to verify red** — confirmed `ModuleNotFoundError` before implementation (and caught integer ms drift bug on 30 FPS -> 6 FPS sampling).
+- [x] **Step 3: Implement** `FileVideoSource` (drift-free PTS schedule, zero drops), `YoloxOnnxDetector` (Megvii `0.1.1rc0` `[1,3,640,640]` -> `[1,8400,85]`, `CUDAExecutionProvider` -> `CPUExecutionProvider` fallback), and in-repo MIT `ByteTrackAdapter` (`numpy` + `scipy`, zero ReID, ephemeral random `track_session_id`).
+- [x] **Step 4: Run tests to verify green** — `test_file_source.py` (`1 passed`), `test_bytetrack_adapter.py` (`2 passed`), `test_yolox_onnx.py` (`3 passed`).
+- [x] **Step 5: Commit** — committed on `milestone/m0-vision-spike`.
 
 ### Task 6: Milestone 0 CLI Evaluation Harness (`python -m vision.eval`)
 **Files:**
