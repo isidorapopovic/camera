@@ -10,7 +10,9 @@ from sqlalchemy.orm import Session
 from backend.auth.dependencies import require_ingest_key
 from backend.db.models import Camera
 from backend.db.session import get_db
+from backend.schemas.ingest import EventBatchIn, IngestBatchOut
 from backend.schemas.setup import HeartbeatIn
+from backend.services.ingest import ingest_event_batch
 
 router = APIRouter(prefix="/ingest", tags=["ingest"])
 
@@ -27,6 +29,15 @@ def get_camera_telemetry(camera_id: UUID) -> dict | None:
 @router.post("/ping")
 def ingest_ping(_: None = Depends(require_ingest_key)) -> dict[str, bool]:
     return {"ok": True}
+
+
+@router.post("/events", response_model=IngestBatchOut)
+def ingest_events(
+    payload: EventBatchIn,
+    _: None = Depends(require_ingest_key),
+    db: Session = Depends(get_db),
+) -> IngestBatchOut:
+    return ingest_event_batch(db, payload)
 
 
 @router.post("/heartbeat")
