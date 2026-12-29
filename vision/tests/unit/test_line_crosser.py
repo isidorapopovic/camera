@@ -64,10 +64,11 @@ def test_oscillation_debounced_within_3s() -> None:
     assert crosser.process_tracks([_track(1, sid, 0.5, 0.42)], [zone], 1000) == []
     assert crosser.process_tracks([_track(1, sid, 0.5, 0.58)], [zone], 2000) == []
 
-    # After 3.0s debounce expires, next genuine crossing counts
-    assert crosser.process_tracks([_track(1, sid, 0.5, 0.42)], [zone], 3600) == []
-    ev2 = crosser.process_tracks([_track(1, sid, 0.5, 0.58)], [zone], 4100)
-    assert len(ev2) == 1 and ev2[0].direction == "inward"
+    # After 3.0s debounce expires (ev1 was at 500ms), crossing at 3600ms counts outward
+    ev_out = crosser.process_tracks([_track(1, sid, 0.5, 0.42)], [zone], 3600)
+    assert len(ev_out) == 1 and ev_out[0].direction == "outward"
+    # Immediate bounce back inward inside new 3s debounce window is ignored
+    assert crosser.process_tracks([_track(1, sid, 0.5, 0.58)], [zone], 4100) == []
 
 
 def test_sub_threshold_displacement_ignored() -> None:

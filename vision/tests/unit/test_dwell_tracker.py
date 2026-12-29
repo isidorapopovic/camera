@@ -41,20 +41,18 @@ def test_dwell_thresholds_stop_and_engaged() -> None:
     zone = _aisle_zone()
     tracker = DwellTracker(dwell_stop_sec=3.0, dwell_engaged_sec=15.0, stitch_window_sec=2.5, stitch_radius_norm=0.06)
 
-    # Short pass: 2.0s -> not a stop
-    s1 = uuid4()
-    tracker.update([_track(1, s1, 0.5, 0.5)], [zone], 0)
-    tracker.update([_track(1, s1, 0.5, 0.5)], [zone], 2000)
-    # Stop: 5.0s -> is_stop=True, is_engaged=False
-    s2 = uuid4()
-    tracker.update([_track(2, s2, 0.6, 0.6)], [zone], 0)
-    tracker.update([_track(2, s2, 0.6, 0.6)], [zone], 5000)
-    # Engaged: 16.0s -> is_stop=True, is_engaged=True
-    s3 = uuid4()
-    tracker.update([_track(3, s3, 0.3, 0.5)], [zone], 0)
-    tracker.update([_track(3, s3, 0.3, 0.5)], [zone], 16000)
+    # Short pass (2.0s), stop (5.0s), engaged (16.0s)
+    s1, s2, s3 = uuid4(), uuid4(), uuid4()
+    emitted = []
+    emitted.extend(tracker.update([_track(1, s1, 0.5, 0.5), _track(2, s2, 0.6, 0.6), _track(3, s3, 0.3, 0.5)], [zone], 0))
+    emitted.extend(tracker.update([_track(1, s1, 0.5, 0.5), _track(2, s2, 0.6, 0.6), _track(3, s3, 0.3, 0.5)], [zone], 2000))
+    # s1 exits after 2.0s
+    emitted.extend(tracker.update([_track(2, s2, 0.6, 0.6), _track(3, s3, 0.3, 0.5)], [zone], 5000))
+    # s2 exits after 5.0s; s3 stays until 16.0s
+    emitted.extend(tracker.update([_track(3, s3, 0.3, 0.5)], [zone], 16000))
+    emitted.extend(tracker.flush(16000))
 
-    results = {r.track_session_id: r for r in tracker.flush(16000)}
+    results = {r.track_session_id: r for r in emitted}
     assert results[s1].is_stop is False and results[s1].is_engaged is False
     assert results[s2].is_stop is True and results[s2].is_engaged is False
     assert results[s3].is_stop is True and results[s3].is_engaged is True

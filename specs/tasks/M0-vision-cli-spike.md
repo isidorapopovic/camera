@@ -101,13 +101,13 @@
   - `LineCrosser(min_cross_distance_norm: float = 0.02, entrance_debounce_sec: float = 3.0).process_tracks(tracks: Sequence[Track], zones: Sequence[ZoneConfig], frame_ts_ms: int) -> list[CrossingEvent]`
   - `DwellTracker(dwell_stop_sec: float = 3.0, dwell_engaged_sec: float = 15.0, stitch_window_sec: float = 2.5, stitch_radius_norm: float = 0.06, max_dwell_sec: float = 1800.0, exit_grace_frames: int = 2).update(tracks, zones, frame_ts_ms) -> list[DwellResult]` and `.flush(frame_ts_ms: int) -> list[DwellResult]`.
 
-- [ ] **Step 1: Write failing tests** covering:
+- [x] **Step 1: Write failing tests** covering:
   - `test_inward_and_outward_crossing`, `test_parallel_slide_ignored`, `test_oscillation_debounced_within_3s`, `test_sub_threshold_displacement_ignored`.
   - `test_dwell_thresholds_stop_and_engaged` (`<3s`, `3–14.99s`, `>=15s`), `test_track_id_swap_within_2_5s_and_0_06_radius_stitches_into_one_stop`, `test_swap_outside_window_splits_two_stops`, `test_swap_outside_radius_splits_two_stops`, `test_two_tracks_greedy_nearest_stitch`, `test_eof_flush_emits_pending`, `test_max_dwell_anomaly_flagged`.
-- [ ] **Step 2: Run tests to verify red** — `pytest vision/tests/unit/test_line_crosser.py vision/tests/unit/test_dwell_tracker.py -v`.
-- [ ] **Step 3: Implement** 2D cross-product intersection + dot-product normal direction + per-`(zone_id, track_session_id)` debounce in `line_crosser.py`, and ray-casting point-in-polygon + `pending_stitch` greedy nearest-neighbor matching in `dwell_tracker.py` per `specs/04-analytics-and-promos.md` §1.
-- [ ] **Step 4: Run tests to verify green** — `pytest vision/tests/unit/test_line_crosser.py vision/tests/unit/test_dwell_tracker.py -v`.
-- [ ] **Step 5: Commit** — `git commit -m "feat(vision): implement directed line crosser and dwell stitcher"`
+- [x] **Step 2: Run tests to verify red** — confirmed `ModuleNotFoundError: No module named 'vision.analytics'`.
+- [x] **Step 3: Implement** 2D cross-product intersection + dot-product normal direction + per-`(zone_id, track_session_id)` debounce in `line_crosser.py`, and ray-casting point-in-polygon + `pending_stitch` greedy nearest-neighbor matching in `dwell_tracker.py` per `specs/04-analytics-and-promos.md` §1.
+- [x] **Step 4: Run tests to verify green** — `.\.venv\Scripts\pytest.exe vision/tests/unit/test_line_crosser.py vision/tests/unit/test_dwell_tracker.py -v` (`12 passed in 0.30s`).
+- [x] **Step 5: Commit** — committed on `milestone/m0-vision-spike`.
 
 ### Task 4: PrivacyFilter, Shelf v1 Checker & Alert Hysteresis
 **Files:**
