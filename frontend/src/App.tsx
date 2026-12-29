@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import { api, type StoreProfile, type UserProfile } from "./api/client";
-import { Layout, NAV_ITEMS, type NavKey } from "./components/Layout";
+import { Layout, type NavKey } from "./components/Layout";
 import { CamerasSetupPage } from "./pages/CamerasSetupPage";
 import { LoginPage } from "./pages/LoginPage";
 import { OverviewPage } from "./pages/OverviewPage";
-import { PlaceholderPage } from "./pages/PlaceholderPage";
+import { PromotionsPage } from "./pages/PromotionsPage";
 import { SalesPage } from "./pages/SalesPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { ShelvesAlertsPage } from "./pages/ShelvesAlertsPage";
@@ -62,8 +62,6 @@ export default function App() {
     return <LoginPage onSuccess={handleLoginSuccess} />;
   }
 
-  const currentItem = NAV_ITEMS.find((i) => i.key === activeNav) ?? NAV_ITEMS[0];
-
   return (
     <Layout
       user={user}
@@ -80,17 +78,12 @@ export default function App() {
         <ShelvesAlertsPage role={user.role} storeTimezone={store.timezone} />
       ) : activeNav === "sales" ? (
         <SalesPage role={user.role} storeTimezone={store.timezone} />
+      ) : activeNav === "promotions" ? (
+        <PromotionsPage role={user.role} storeTimezone={store.timezone} />
       ) : activeNav === "cameras" ? (
         <CamerasSetupPage role={user.role} />
-      ) : activeNav === "settings" ? (
-        <SettingsPage role={user.role} onStoreUpdated={setStore} />
       ) : (
-        <PlaceholderPage
-          title={currentItem.label}
-          milestone={currentItem.milestone}
-          description={currentItem.description}
-          store={store}
-        />
+        <SettingsPage role={user.role} onStoreUpdated={setStore} />
       )}
     </Layout>
   );

@@ -260,6 +260,42 @@ export interface StoreSettings {
   is_demo: boolean;
 }
 
+export interface PromotionSuggestionItem {
+  id: string;
+  store_id: string;
+  zone_id: string | null;
+  zone_name: string | null;
+  product_id: string | null;
+  product_name: string | null;
+  product_sku: string | null;
+  rule_code: string;
+  status: string;
+  title: string;
+  recommendation_text: string;
+  window_start_utc: string;
+  window_end_utc: string;
+  sample_size_json: Record<string, unknown>;
+  evidence_json: {
+    observed_metrics?: Record<string, unknown>;
+    thresholds?: Record<string, unknown>;
+    explanation?: string;
+    [key: string]: unknown;
+  };
+  comparison_disclaimer: string;
+  decided_at_utc: string | null;
+  decision_note: string | null;
+  created_at_utc: string;
+  is_demo: boolean;
+}
+
+export interface PromoGenerateResult {
+  status: "ok" | "insufficient_data";
+  reasons: string[];
+  created_count: number;
+  expired_count: number;
+  suggestions: PromotionSuggestionItem[];
+}
+
 export class ApiError extends Error {
   status: number;
   detail: string;
@@ -434,5 +470,23 @@ export const api = {
     requestJson<StoreSettings>("/api/v1/settings", {
       method: "PATCH",
       body: JSON.stringify(payload),
+    }),
+
+  listPromotions: (statusFilter?: string) =>
+    requestJson<PromotionSuggestionItem[]>(
+      statusFilter
+        ? `/api/v1/promotions/suggestions?status=${encodeURIComponent(statusFilter)}`
+        : "/api/v1/promotions/suggestions",
+    ),
+  generatePromotions: () =>
+    requestJson<PromoGenerateResult>("/api/v1/promotions/suggestions/generate", {
+      method: "POST",
+    }),
+  decidePromotion: (id: string, action: "approve" | "reject", decisionNote?: string) =>
+    requestJson<PromotionSuggestionItem>(`/api/v1/promotions/suggestions/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(
+        decisionNote ? { action, decision_note: decisionNote } : { action },
+      ),
     }),
 };
