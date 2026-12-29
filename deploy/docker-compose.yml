@@ -31,6 +31,7 @@ services:
       - "8000:8000"
     volumes:
       - media_data:/data/media
+      - ./shopper-notice-template.md:/app/deploy/shopper-notice-template.md:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -59,6 +60,24 @@ services:
     depends_on:
       backend:
         condition: service_healthy
+
+  caddy:
+    profiles: ["tls"]
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      SHELFSENSE_DOMAIN: ${SHELFSENSE_DOMAIN:-localhost}
+    ports:
+      - "${CADDY_HTTPS_PORT:-8443}:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_started
 
   vision:
     profiles: ["vision"]
@@ -92,7 +111,33 @@ services:
         "4",
       ]
 
+  retention:
+    profiles: ["retention"]
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.backend
+    restart: unless-stopped
+    env_file:
+      - ../.env
+    environment:
+      DATABASE_URL: postgresql+pg8000://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      ASYNC_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      MEDIA_ROOT: /data/media
+    volumes:
+      - media_data:/data/media
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command:
+      [
+        "sh",
+        "-c",
+        "while true; do python -m backend.services.retention; sleep 86400; done",
+      ]
+
 volumes:
   pg_data:
   media_data:
   buffer_data:
+  caddy_data:
+  caddy_config:
