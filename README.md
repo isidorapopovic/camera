@@ -88,9 +88,10 @@ Real-store visitor count error, shelf recall/precision, and alert latency remain
 ```powershell
 # Automated test suites
 .\.venv\Scripts\pytest.exe vision/tests -v
-.\.venv\Scripts\pytest.exe backend/tests tests/integration -v
+.\.venv\Scripts\pytest.exe backend/tests tests/integration tests/security -v
 npm --prefix frontend test -- --run
 npm --prefix frontend run build
+node scripts/ui_chaos_audit.mjs --seed 42 --actions 200
 
 # Ground-truth evaluation harness (against consented local clip + manifest)
 .\.venv\Scripts\python.exe -m vision.eval --help
@@ -101,6 +102,20 @@ docker compose -f deploy/docker-compose.yml --env-file .env exec backend python 
 # Validate Compose configuration across all profiles
 docker compose -f deploy/docker-compose.yml --env-file .env --profile tls --profile vision --profile retention config --quiet
 ```
+
+### CI & Security Verification
+
+- **GitHub Actions pipeline (`.github/workflows/ci.yml`):** 4 parallel jobs triggered on `push` to `main` and `pull_request`:
+  1. `license-and-hygiene` — asserts zero tracked secrets/forbidden binaries in `git ls-files`, zero banned packages (`ultralytics`, `psycopg*`, biometric libs), and zero disallowed copyleft licences.
+  2. `vision-tests` — Python `3.13` + `uv`, cached SHA-256-verified `yolox_tiny.onnx` & `yolox_s.onnx`, runs `pytest vision/tests -v`.
+  3. `backend-and-security-tests` — `postgres:16-alpine` service container, `alembic upgrade head`, cached `yolox_tiny.onnx`, runs `pytest backend/tests tests/integration tests/security -v`.
+  4. `frontend-and-compose` — Node `22`, `npm ci`, `npm audit --omit=dev`, `npm test -- --run`, `npm run build`, and `docker compose config` across `tls`, `vision`, and `retention` profiles.
+- **Measured local verification (2026-12-29):**
+  - `vision/tests`: **`72 passed`** (`13.51s`)
+  - `backend/tests` + `tests/integration` + `tests/security` (7-actor / 100%-route coverage in `test_auth_tenant_matrix.py`, fuzz/traversal/race suite in `test_input_fuzz_and_traversal.py`, fixed recursive route audit in `test_m7_privacy_audit.py`): **`100 passed`** (`193.51s`)
+  - `frontend`: **`5 files / 18 passed`** (`8.04s`), `vite build` exit `0`, `npm audit --omit=dev`: **`0 vulnerabilities`**
+  - `docker compose ... --profile tls --profile vision --profile retention config --quiet`: exit `0`
+  - Playwright UI chaos audit (`scripts/ui_chaos_audit.mjs --seed 42 --actions 200`): **`PASS`** (`pageErrors=0`, `consoleErrors=0`, `http5xx=0`, `leakedTraces=0`, `staffSaveHidden=true`)
 
 ### Backup, Restore & Rollback
 

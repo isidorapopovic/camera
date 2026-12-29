@@ -86,13 +86,25 @@ def test_all_image_disk_writes_pass_through_person_blur() -> None:
         )
 
 
+def _iter_api_routes(routes, prefix: str = "") -> list[tuple[str, APIRoute]]:
+    """Recursively unwrap FastAPI 0.170+ _IncludedRouter wrappers to inspect real APIRoutes."""
+    discovered: list[tuple[str, APIRoute]] = []
+    for route in routes:
+        if isinstance(route, APIRoute):
+            discovered.append((prefix + route.path, route))
+        elif hasattr(route, "original_router"):
+            ctx_prefix = getattr(getattr(route, "include_context", None), "prefix", "") or ""
+            discovered.extend(_iter_api_routes(route.original_router.routes, prefix + ctx_prefix))
+    return discovered
+
+
 def test_all_non_public_api_routes_require_auth_or_ingest_key() -> None:
     unprotected: list[str] = []
-    for route in app.routes:
-        if not isinstance(route, APIRoute):
+    checked_count = 0
+    for full_path, route in _iter_api_routes(app.routes):
+        if not full_path.startswith("/api/v1") or full_path in _PUBLIC_PATHS:
             continue
-        if not route.path.startswith("/api/v1") or route.path in _PUBLIC_PATHS:
-            continue
+        checked_count += 1
 
         dep_names: set[str] = set()
         stack = list(route.dependant.dependencies)
@@ -104,6 +116,7 @@ def test_all_non_public_api_routes_require_auth_or_ingest_key() -> None:
             stack.extend(dep.dependencies)
 
         if not (dep_names & _ALLOWED_AUTH_DEPS):
-            unprotected.append(f"{sorted(route.methods)} {route.path} (deps={sorted(dep_names)})")
+            unprotected.append(f"{sorted(route.methods)} {full_path} (deps={sorted(dep_names)})")
 
+    assert checked_count >= 40, f"Expected >=40 non-public /api/v1 routes checked, got {checked_count}"
     assert unprotected == [], f"Unprotected non-public API routes detected: {unprotected}"

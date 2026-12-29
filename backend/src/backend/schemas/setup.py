@@ -37,6 +37,8 @@ def _validate_polygon_norm(points: list[list[float]]) -> list[list[float]]:
         if len(pt) != 2:
             raise ValueError("Each polygon_norm vertex must have exactly 2 coordinates [x, y]")
         x, y = pt
+        if not (math.isfinite(x) and math.isfinite(y)):
+            raise ValueError("All polygon_norm coordinates must be finite numbers")
         if not (0.0 <= x <= 1.0 and 0.0 <= y <= 1.0):
             raise ValueError("All polygon_norm coordinates must be normalized in [0.0, 1.0]")
     return [[float(x), float(y)] for x, y in points]
@@ -46,9 +48,11 @@ def _normalize_inward_vector(vec: list[float]) -> list[float]:
     if len(vec) != 2:
         raise ValueError("inward_vector must have exactly 2 components [dx, dy]")
     dx, dy = float(vec[0]), float(vec[1])
+    if not (math.isfinite(dx) and math.isfinite(dy)):
+        raise ValueError("inward_vector components must be finite numbers")
     norm = math.hypot(dx, dy)
-    if norm <= 1e-9:
-        raise ValueError("inward_vector must be non-zero")
+    if not math.isfinite(norm) or norm <= 1e-9:
+        raise ValueError("inward_vector must be non-zero and finite")
     return [dx / norm, dy / norm]
 
 

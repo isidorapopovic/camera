@@ -1,0 +1,227 @@
+name: ShelfSense CI
+
+on:
+  push:
+    branches:
+      - main
+      - "milestone/**"
+      - "feat/**"
+      - "chore/**"
+  pull_request:
+
+env:
+  YOLOX_TINY_URL: https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_tiny.onnx
+  YOLOX_TINY_SHA256: 427cc366d34e27ff7a03e2899b5e3671425c262ea2291f88bb942bc1cc70b0f7
+  YOLOX_S_URL: https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_s.onnx
+  YOLOX_S_SHA256: c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063
+
+jobs:
+  license-and-hygiene:
+    name: Licence & Git Hygiene Gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Assert zero secrets or forbidden binaries tracked in Git
+        run: |
+          python3 - <<'PY'
+          import pathlib, subprocess, sys
+
+          forbidden_ext = (".onnx", ".mp4", ".webm", ".mkv", ".avi", ".mov", ".db", ".sqlite", ".sqlite3", ".pem", ".key", ".pt", ".pth")
+          files = subprocess.check_output(["git", "ls-files"], text=True).splitlines()
+          bad = []
+          for rel in files:
+              low = rel.lower()
+              name = pathlib.Path(rel).name.lower()
+              if name == ".env" or (name.startswith(".env.") and name != ".env.example"):
+                  bad.append(rel)
+              elif low.endswith(forbidden_ext):
+                  bad.append(rel)
+          if bad:
+              print(f"FAIL: Forbidden files tracked in Git: {bad}", file=sys.stderr)
+              sys.exit(1)
+          print(f"OK: {len(files)} tracked files checked; zero secrets or forbidden binaries.")
+          PY
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Install vision and backend packages via uv and verify licences
+        run: |
+          uv venv .venv
+          uv pip install --python .venv/bin/python ./vision ./backend
+          .venv/bin/python - <<'PY'
+          import importlib.metadata as md, re, sys
+
+          banned_pkgs = {
+              "ultralytics",
+              "psycopg",
+              "psycopg2",
+              "psycopg2-binary",
+              "face-recognition",
+              "deepface",
+              "insightface",
+              "fer",
+              "mediapipe",
+          }
+          banned_lic_re = re.compile(r"\b(AGPL|GPL|LGPL|SSPL|CC-BY-NC)\b", re.IGNORECASE)
+          # Documented file-level exception in LICENSES.md: certifi (MPL-2.0 Mozilla CA bundle)
+          allowed_exceptions = {"certifi"}
+
+          present_banned = []
+          bad_licenses = []
+          for dist in md.distributions():
+              name = (dist.metadata.get("Name") or "").lower().strip()
+              if name in banned_pkgs:
+                  present_banned.append(name)
+              if name in allowed_exceptions:
+                  continue
+              lic = " ".join([
+                  dist.metadata.get("License-Expression") or "",
+                  dist.metadata.get("License") or "",
+                  *[c for c in (dist.metadata.get_all("Classifier") or []) if "License" in c],
+              ])
+              if banned_lic_re.search(lic):
+                  bad_licenses.append(f"{name}: {lic[:120]}")
+
+          if present_banned:
+              print(f"FAIL: Banned packages installed: {sorted(set(present_banned))}", file=sys.stderr)
+              sys.exit(1)
+          if bad_licenses:
+              print(f"FAIL: Disallowed copyleft licences detected: {bad_licenses}", file=sys.stderr)
+              sys.exit(1)
+          print("OK: Zero banned packages and zero disallowed copyleft licences.")
+          PY
+
+  vision-tests:
+    name: Vision Tests (ONNX Verified)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Cache verified YOLOX ONNX weights
+        id: cache-models
+        uses: actions/cache@v4
+        with:
+          path: models
+          key: yolox-onnx-${{ env.YOLOX_TINY_SHA256 }}-${{ env.YOLOX_S_SHA256 }}
+
+      - name: Download & SHA-256 verify YOLOX ONNX weights
+        run: |
+          mkdir -p models
+          if [ ! -f models/yolox_tiny.onnx ]; then
+            curl -fsSL "$YOLOX_TINY_URL" -o models/yolox_tiny.onnx
+          fi
+          if [ ! -f models/yolox_s.onnx ]; then
+            curl -fsSL "$YOLOX_S_URL" -o models/yolox_s.onnx
+          fi
+          printf "%s  models/yolox_tiny.onnx\n%s  models/yolox_s.onnx\n" "$YOLOX_TINY_SHA256" "$YOLOX_S_SHA256" | sha256sum -c -
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Install vision and run pytest
+        run: |
+          uv venv .venv
+          uv pip install --python .venv/bin/python ./vision pytest pytest-asyncio
+          .venv/bin/pytest vision/tests -v
+
+  backend-and-security-tests:
+    name: Backend, Integration & Security Tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: shelfsense
+          POSTGRES_USER: shelfsense
+          POSTGRES_PASSWORD: ci_test_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U shelfsense -d shelfsense"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      POSTGRES_HOST: 127.0.0.1
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: shelfsense
+      POSTGRES_USER: shelfsense
+      POSTGRES_PASSWORD: ci_test_password
+      DATABASE_URL: postgresql+pg8000://shelfsense:ci_test_password@127.0.0.1:5432/shelfsense
+      ASYNC_DATABASE_URL: postgresql+asyncpg://shelfsense:ci_test_password@127.0.0.1:5432/shelfsense
+      SESSION_SECRET: ci_test_session_secret_32_bytes_minimum
+      INGEST_API_KEY: ci_test_ingest_api_key_value
+      MEDIA_ROOT: /tmp/shelfsense_ci_media
+      VISION_MODEL_PATH: models/yolox_tiny.onnx
+      DEMO_SEED_OWNER_PASSWORD: ci_demo_owner_password
+      DEMO_SEED_STAFF_PASSWORD: ci_demo_staff_password
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Cache verified YOLOX-Tiny ONNX weight
+        uses: actions/cache@v4
+        with:
+          path: models/yolox_tiny.onnx
+          key: yolox-tiny-${{ env.YOLOX_TINY_SHA256 }}
+
+      - name: Download & SHA-256 verify YOLOX-Tiny weight
+        run: |
+          mkdir -p models
+          if [ ! -f models/yolox_tiny.onnx ]; then
+            curl -fsSL "$YOLOX_TINY_URL" -o models/yolox_tiny.onnx
+          fi
+          printf "%s  models/yolox_tiny.onnx\n" "$YOLOX_TINY_SHA256" | sha256sum -c -
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Install backend, migrate Postgres, and run pytest
+        run: |
+          uv venv .venv
+          uv pip install --python .venv/bin/python ./vision ./backend pytest pytest-asyncio
+          .venv/bin/alembic -c backend/alembic.ini upgrade head
+          .venv/bin/pytest backend/tests tests/integration tests/security -v
+
+  frontend-and-compose:
+    name: Frontend Tests, Build, Audit & Compose Config
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install, audit, test, and build frontend
+        run: |
+          npm --prefix frontend ci
+          npm --prefix frontend audit --omit=dev
+          npm --prefix frontend test -- --run
+          npm --prefix frontend run build
+
+      - name: Validate Docker Compose config across all profiles
+        run: docker compose -f deploy/docker-compose.yml --env-file .env.example --profile tls --profile vision --profile retention config --quiet

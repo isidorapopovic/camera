@@ -271,7 +271,9 @@ def apply_alert_action(
     note: str | None = None,
 ) -> dict:
     alert = db.execute(
-        select(Alert).where(Alert.id == alert_id, Alert.store_id == store_id)
+        select(Alert)
+        .where(Alert.id == alert_id, Alert.store_id == store_id)
+        .with_for_update()
     ).scalar_one_or_none()
     if alert is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Alert not found")
