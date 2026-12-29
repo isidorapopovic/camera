@@ -1,54 +1,49 @@
-# ShelfSense — Session Handoff (Milestone 7 Complete — Awaiting Final `main` Release Approval)
+# ShelfSense — Post-MVP Release Handoff (`v0.1.0-pilot-ready`)
 
-> **Status:** **M0 (`220f300`), M1 (`6796004`), M2 (`9e5609a`), M3 (`f6b744f`), M4 (`4670ab3`), M5 (`6fc0295`), and M6 (`6f58c5a` merged) are approved & merged into `main`. Milestone 7 (`M7-rtsp-privacy-pilot.md`) is COMPLETE on branch `milestone/m7-rtsp-privacy-pilot`**, paused at the **final M7 Stop Gate** awaiting explicit human approval before merging to `main` and beginning any real-store pilot.
-
----
-
-## 1. Current State Snapshot
-
-- **Git:**
-  - `main`: includes merged M0–M6.
-  - Active branch: **`milestone/m7-rtsp-privacy-pilot`**
-  - Commits:
-    - `0a26534` — `RtspVideoSource` (`Queue(maxsize=2)` drop-oldest, `1s..30s` jittered exponential backoff, env-var credential injection & error/log scrubbing, `15s` offline grace) + `worker.py` RTSP integration.
-    - `82e5df3` — Configurable 30-day retention purge (`backend/services/retention.py`), `deploy/shopper-notice-template.md`, `GET /api/v1/settings/shopper-notice`, and `SettingsPage` notice panel (`Print Notice` + `Download .md`).
-    - `a6134fa` — `vision/src/vision/benchmark.py` ONNX Runtime CPU/GPU benchmark CLI + tests.
-    - `17e1078` — `deploy/Caddyfile` (`tls internal`, unbuffered SSE `flush_interval -1`), updated `deploy/docker-compose.yml` (`tls`, `vision`, `retention` profiles), `.env.example`, full `LICENSES.md` audit, `tests/integration/test_m7_privacy_audit.py`.
-    - `36227ab` — Root `README.md`, `PILOT_CHECKLIST.md`, `deploy/pilot-checklist.md`.
-    - `662b85a` — Fix `retention.py` CLI entrypoint to use `get_session_factory()` (caught during live Docker dry-run) + CLI unit test.
-    - `03b9206` — Close M2/M4 privacy gap: wire lazy-loaded `YoloxOnnxDetector` (`backend/services/detector_loader.py`, `VISION_MODEL_PATH`, `VISION_INTRA_OP_THREADS=4`) into `_get_snapshot_detector()` and `_get_reference_detector()` with fail-closed `503` enforcement for non-demo stores, read-only `../models:/app/models:ro` mount on `backend`, and 5 new TDD tests.
-    - Plus M7 Stop Gate docs/handoff commit.
+> **Release Status:** **ALL 8 MILESTONES (M0–M7) ARE APPROVED AND MERGED INTO `main` (`3ea897a`), tagged `v0.1.0-pilot-ready`.**  
+> ShelfSense is **software-ready for a single-store pilot**. Live-store deployment remains gated on physical store validation (`PILOT_CHECKLIST.md`) and qualified legal counsel sign-off on `deploy/shopper-notice-template.md`.
 
 ---
 
-## 2. Fresh Verification Evidence (2026-12-29 — post `03b9206`)
+## 1. Merged Milestone History on `main`
 
-- **`vision/tests`:** `63 passed in 19.73s`
-- **`backend/tests` + `tests/integration`:** `93 passed, 12 warnings in 170.10s (0:02:50)`
-- **`frontend` tests (`vitest --run`):** `5` files, `18 passed` (`12.03s`)
-- **`frontend` build (`tsc -b && vite build`):** exit `0` — `dist/assets/index-DTajrXZg.js 284.64 kB`, `index-CXFfKJx7.css 21.33 kB` (`1.40s`)
-- **Docker backend ONNX verification:** `DOCKER_DETECTOR: YoloxOnnxDetector name= yolox_tiny provider= CPUExecutionProvider threads= 4`
-- **`npm --prefix frontend audit --omit=dev`:** `found 0 vulnerabilities` (`5` dev-only advisories in `vitest`/`jsdom` documented in `README.md`)
-- **Docker Compose (`postgres`, `backend`, `frontend`, `caddy`):**
-  - `COMPOSE_CONFIG_EXIT=0` across `--profile tls --profile vision --profile retention`
-  - `retention --dry-run`: exit `0`, skips `is_demo` (`stores: []`)
-  - `retention --dry-run --include-demo`: exit `0`, inspects `ShelfSense Demo Market` (`retention_days: 30`, `0` raw rows to delete)
-  - Caddy local TLS/SSE probe (`https://localhost:8443`): `CADDY_TLS_PROBE_OK=True` (`health` `200`, `/` `200`, `shopper-notice` `200`, `alerts/stream` `200 text/event-stream`, immediate `: connected`)
-  - Backend container logs clean (`GET /api/v1/health 200 OK`, zero errors, zero secrets).
-- **ONNX Runtime CPU Benchmark (`synthetic_in_memory`, 1280×720, 30 runs; `Intel64 Family 6 Model 186`, `12` logical CPUs, `15.65 GB` RAM, `CPUExecutionProvider`, no GPU):**
-  - `yolox_s` 640×640: 1t `3.84 FPS` (P50 `257.60ms`), 2t `7.37 FPS` (P50 `131.33ms`), 4t `7.99 FPS` (P50 `123.60ms`, `164.3 MB` RSS, `2.08x`)
+- **M0 — Vision CLI Spike (`220f300`):** Decoupled `/vision` protocols, `LineCrosser`, `DwellTracker`, `AlertHysteresis`, `PersonBlurFilter`, `ReferenceCompareV1`, `FileVideoSource`, `YoloxOnnxDetector`, in-repo MIT `ByteTrackAdapter`, `eval.py`.
+- **M1 — Foundation, DB, Auth & Demo Data (`6796004`):** Docker Compose (`postgres:16-alpine`, `backend`, `frontend`), `.env.example`, full Alembic schema (`0001_initial_schema.py`), Argon2id cookie sessions, RBAC (`owner`/`staff`), `INGEST_API_KEY`, secret-redacting JSON logs, deterministic 60-day `demo_seed` (`is_demo = true`).
+- **M2 — Video, Zones & Tracking (`9e5609a`):** `yolox_tiny.onnx` throughput option, camera/zone/product CRUD, plaintext RTSP credential rejection, blurred snapshots, `vision.worker`, React **Cameras and setup** zone editor.
+- **M3 — Counting, Dwell & Offline Buffer (`f6b744f`):** SQLite WAL `EventBuffer` + `EventShipper`, visit/dwell stitching & anomaly cap, idempotent `POST /api/v1/ingest/events`, incremental hourly aggregates, `unknown_minutes`, offline outage/replay test.
+- **M4 — Shelf Monitoring, Alerts & SSE (`4670ab3`):** Blurred shelf references, DB-locked hysteresis (`N_OPEN=3`, `M_CLOSE=2`, `600s` occlusion freeze, `7200s` false-alarm cooldown), partial-unique single open alert per shelf, store-scoped SSE (`/api/v1/alerts/stream`), React **Shelves and alerts** page.
+- **M5 — Sales Import & Full Dashboard (`6fc0295`):** Idempotent 9-column Sales CSV importer (`?dry_run=true`, returns, dedup hashes), timezone-aware analytics & zone-level comparison APIs, Settings API, zero-dep SVG charts & heatmaps, **Overview**, **Zones**, **Sales**, **Settings** pages.
+- **M6 — Explainable Promotion Engine (`6f58c5a` merged):** Plain-code rules (`FREQUENT_STOCKOUT_NO_PROMO` suppressing `HIGH_DWELL_LOW_SALES`, `QUIET_HOURS_OFFER` excluding `closed_dates`), data/uptime guards, mandatory disclaimer, owner-only approve/reject workflow, React **Promotions** page.
+- **M7 — Live RTSP, Privacy, TLS & Pilot Readiness (`3ea897a`):** `RtspVideoSource` (`Queue(maxsize=2)` drop-oldest, `1s..30s` jittered backoff, env-var credential scrubbing, `15s` offline grace), 30-day retention purge (`backend.services.retention`, `is_demo` safety skip), `vision.benchmark` CLI, Caddy local TLS proxy (`flush_interval -1` for SSE), full `LICENSES.md` audit, automated privacy/security audit, shopper notice template + printable UI, fail-closed lazy ONNX person-blur detector (`03b9206`, HTTP `503` on non-demo missing model/error), `README.md`, and `PILOT_CHECKLIST.md`.
+
+---
+
+## 2. Final Verification Evidence on `main` (2026-12-29)
+
+- **`vision/tests`:** `63 passed in 10.36s`
+- **`backend/tests` + `tests/integration`:** `93 passed, 12 warnings in 153.67s (0:02:33)` (includes `test_m2_zone_worker.py`, `test_m3_offline_recovery.py`, `test_m6_demo_promos.py`, `test_m7_privacy_audit.py`, and fail-closed `503` / real `yolox_tiny.onnx` blur tests)
+- **`frontend` tests (`vitest --run`):** `5` test files, `18 passed` (`6.85s`)
+- **`frontend` production build (`tsc -b && vite build`):** exit `0` — `dist/assets/index-DTajrXZg.js 284.64 kB`, `index-CXFfKJx7.css 21.33 kB` (`2.00s`)
+- **`docker compose config` (`tls`, `vision`, `retention` profiles):** `COMPOSE_CONFIG_EXIT=0`
+- **Live Docker checks (prior to merge, identical tree):**
+  - Backend ONNX load: `DOCKER_DETECTOR: YoloxOnnxDetector name= yolox_tiny provider= CPUExecutionProvider threads= 4`
+  - Caddy local TLS/SSE (`https://localhost:8443`): `CADDY_TLS_PROBE_OK=True` (`health` `200`, `/` `200`, `shopper-notice` `200`, `alerts/stream` `200 text/event-stream`, immediate `: connected`)
+  - Retention dry-run: skips `is_demo` by default (`stores: []`); `--include-demo` exits `0`
+- **Dependency & licence audit:** `npm --prefix frontend audit --omit=dev` → **`0 vulnerabilities`** (`5` dev-only advisories in `vitest`/`jsdom` documented in `README.md`); zero `AGPL`/`GPL`/`LGPL`/`SSPL`/`ultralytics` packages in `LICENSES.md` (`certifi` MPL-2.0 unmodified CA bundle noted).
+- **Dev Host ONNX CPU Benchmark (`synthetic_in_memory`, 1280×720, 30 runs; `Intel64 Family 6 Model 186`, `12` logical CPUs, `15.65 GB` RAM, `CPUExecutionProvider`, no GPU):**
+  - `yolox_s` 640×640: 1t `3.84 FPS` (P50 `257.60ms`), 2t `7.37 FPS` (P50 `131.33ms`), 4t `7.99 FPS` (P50 `123.60ms`, `164.3 MB` RSS)
   - `yolox_tiny` 416×416: 1t `15.32 FPS` (P50 `64.52ms`), 2t `25.02 FPS` (P50 `36.27ms`), 4t `28.54 FPS` (P50 `34.61ms`, P95 `42.61ms`, `114.2 MB` RSS, `7.43x`)
 
 ---
 
-## 3. Running Stack & Operational Commands
+## 3. Operational Commands
 
 - **Dev UI (HTTP):** `http://localhost:5173`
-- **Local TLS UI (HTTPS):** `https://localhost:8443` (self-signed `tls internal` via Caddy)
+- **Local TLS UI (HTTPS):** `https://localhost:8443` (Caddy `tls internal`)
 - **Demo accounts:** `owner@demo.shelfsense.local` / `staff@demo.shelfsense.local` (passwords in local gitignored `.env`).
 
 ```powershell
-# Start stack with local TLS
+# Start stack with local TLS (set COOKIE_SECURE=true in .env for HTTPS-only browser use)
 docker compose -f deploy/docker-compose.yml --env-file .env --profile tls up -d --build
 
 # Retention dry-run
@@ -58,7 +53,7 @@ docker compose -f deploy/docker-compose.yml --env-file .env exec backend python 
 docker compose -f deploy/docker-compose.yml --env-file .env exec -T postgres pg_dump -U shelfsense shelfsense > backup_shelfsense.sql
 Get-Content backup_shelfsense.sql | docker compose -f deploy/docker-compose.yml --env-file .env exec -T postgres psql -U shelfsense shelfsense
 
-# Rollback
+# Rollback to previous tag/commit
 docker compose -f deploy/docker-compose.yml --env-file .env down
 git checkout <previous-verified-commit>
 docker compose -f deploy/docker-compose.yml --env-file .env up -d --build
@@ -66,18 +61,10 @@ docker compose -f deploy/docker-compose.yml --env-file .env up -d --build
 
 ---
 
-## 4. Pending Real-Store Pilot Items (Do Not Claim Completed)
+## 4. Mandatory Gates Before Live-Store Deployment (PENDING)
 
-- **Legal review:** Qualified counsel must review and adapt `deploy/shopper-notice-template.md` before posting signage or processing real shopper video.
-- **Physical RTSP & 5 stress tests:** Physical store camera testing (crowds, poor lighting, blocked views, moved/bumped camera, lost internet/API outage) remains pending on-site access.
-- **Real-store accuracy:** `UNMEASURED — pending consented local retail footage` (including Shelf v1 vs. v2 decision).
-- **Detector fail-closed enforcement (closed in `03b9206`):** `_get_snapshot_detector()` and `_get_reference_detector()` now lazily load `YoloxOnnxDetector` via `VISION_MODEL_PATH` (`intra_op_num_threads=4`) and fail closed with HTTP `503` (zero unblurred bytes written) on non-demo stores when weights are missing or detection fails.
-- **Target hardware capacity:** No camera-per-host count may be promised until `python -m vision.benchmark --clip <local_clip>` is measured on the actual store PC.
-
----
-
-## 5. Final Merge Prompt (After Explicit Approval)
-
-```text
-M7 approved. Merge `milestone/m7-rtsp-privacy-pilot` cleanly (`--no-ff`) into `main`, verify `git status` and core tests, and tag the MVP pilot-ready release (e.g., `v0.1.0-mvp`).
-```
+- [ ] **Legal review & signage:** Qualified counsel must review and adapt `deploy/shopper-notice-template.md` and approve entrance signage placement.
+- [ ] **Secret rotation & TLS:** Replace all `CHANGE_ME` values in store `.env`, configure per-camera `CAM_*_CREDS`, and set `COOKIE_SECURE=true`.
+- [ ] **On-site physical stress tests (`PILOT_CHECKLIST.md`):** Validate crowds, poor lighting, blocked views, moved/bumped camera, and lost internet / API outage on real CCTV feeds.
+- [ ] **Real-store accuracy & Shelf v1 vs. v2 decision:** `UNMEASURED — pending consented local retail footage`.
+- [ ] **Target-host capacity benchmark:** Run `python -m vision.benchmark --clip <local_clip>` on the actual store PC before committing to a camera count.
