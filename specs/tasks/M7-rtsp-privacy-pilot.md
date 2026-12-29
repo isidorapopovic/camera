@@ -57,15 +57,15 @@
 - `RtspVideoSource(url_template: str, credentials_env_key: str | None, max_queue_size: int = 2, offline_grace_sec: float = 15.0, min_backoff_sec: float = 1.0, max_backoff_sec: float = 30.0, jitter_ratio: float = 0.2)` implementing `VideoSource`.
 - `scrub_url_credentials(text: str) -> str` helper masking any `://user:pass@` substring.
 
-- [ ] **Step 1: Write failing tests** (using an injectable capture factory — no live network needed):
+- [x] **Step 1: Write failing tests** (using an injectable capture factory — no live network needed):
   - `test_queue_drops_oldest_frame_and_increments_dropped_frames`
   - `test_backoff_grows_exponentially_capped_at_30s_with_jitter`
   - `test_credentials_injected_from_env_and_scrubbed_from_errors`
   - `test_disconnect_past_15s_triggers_offline_status`
-- [ ] **Step 2: Run tests to verify red** — `pytest vision/tests/unit/test_rtsp_source.py -v`.
-- [ ] **Step 3: Implement** `rtsp_source.py` and hook into `worker.py`.
-- [ ] **Step 4: Run tests to verify green**.
-- [ ] **Step 5: Commit** — `git commit -m "feat(vision): add resilient RTSP source with drop-oldest queue and backoff"`
+- [x] **Step 2: Run tests to verify red** — `pytest vision/tests/unit/test_rtsp_source.py -v`.
+- [x] **Step 3: Implement** `rtsp_source.py` and hook into `worker.py`.
+- [x] **Step 4: Run tests to verify green**.
+- [x] **Step 5: Commit** — `0a26534` (`feat(vision): add resilient RTSP source with drop-oldest queue and backoff`).
 
 ### Task 2: Configurable 30-Day Retention Cleanup Job
 **Files:**
@@ -77,15 +77,15 @@
 - CLI: `python -m backend.services.retention [--dry-run]`.
 - Deletes rows older than `store.event_retention_days` from `visit_event`, `dwell_event`, and `shelf_observation`, plus expired `MEDIA_ROOT/snapshots/` files referenced by purged observations. Never touches `shelf_reference`, `hourly_store_metric`, `hourly_zone_metric`, `sales_*`, or `promotion_suggestion`.
 
-- [ ] **Step 1: Write failing tests** verifying:
+- [x] **Step 1: Write failing tests** verifying:
   - `test_deletes_only_raw_events_and_snapshots_older_than_store_retention_days`
   - `test_preserves_hourly_aggregates_shelf_references_sales_and_promos`
   - `test_dry_run_reports_counts_without_deleting`
   - `test_respects_custom_retention_days_per_store`
-- [ ] **Step 2: Run tests to verify red**.
-- [ ] **Step 3: Implement** `retention.py` (using batched deletes so long-running tables stay responsive).
-- [ ] **Step 4: Run tests to verify green**.
-- [ ] **Step 5: Commit** — `git commit -m "feat(backend): add configurable 30-day event and snapshot retention purge"`
+- [x] **Step 2: Run tests to verify red**.
+- [x] **Step 3: Implement** `retention.py` (using batched deletes so long-running tables stay responsive).
+- [x] **Step 4: Run tests to verify green**.
+- [x] **Step 5: Commit** — `82e5df3` & `662b85a` (`get_session_factory` CLI fix verified live in Docker).
 
 ### Task 3: ONNX Runtime Before/After Benchmark Tool
 > **M0 CPU Baseline:** `yolox_s.onnx` (`640×640`, `CPUExecutionProvider`) measured `3.25 FPS`, `132.39 ms` P50, `878.68 ms` P95, `229.19 MB` RSS. Compare `intra_op_num_threads` tuning and Apache-2.0 `yolox_tiny.onnx` / `yolox_nano.onnx` (`416×416`) in this benchmark.
@@ -97,11 +97,11 @@
 - CLI: `python -m vision.benchmark --clip <path> --runs 100 --providers cpu,cuda --out ./benchmark_report.json`
 - Records exact host metadata (`os`, `cpu_model`, `cpu_count`, `ram_gb`, `onnxruntime_version`, `active_provider`), `inference_ms_p50/p95`, `processing_fps`, `peak_memory_rss_mb`, `frames_dropped`, and optional comparison delta between baseline and ONNX Runtime.
 
-- [ ] **Step 1: Write failing unit test** validating report schema & percentile calculations with fake detector timings.
-- [ ] **Step 2: Run test to verify red**.
-- [ ] **Step 3: Implement** `benchmark.py` and run freshly against available hardware (record actual observed output — no estimates).
-- [ ] **Step 4: Run test to verify green**.
-- [ ] **Step 5: Commit** — `git commit -m "feat(vision): add ONNX Runtime CPU/GPU benchmark CLI"`
+- [x] **Step 1: Write failing unit test** validating report schema & percentile calculations with fake detector timings.
+- [x] **Step 2: Run test to verify red**.
+- [x] **Step 3: Implement** `benchmark.py` and run freshly against available hardware (record actual observed output — no estimates).
+- [x] **Step 4: Run test to verify green**.
+- [x] **Step 5: Commit** — `a6134fa` (`feat(vision): add ONNX Runtime CPU/GPU benchmark CLI`).
 
 ### Task 4: Caddy Local TLS, Complete Compose, Shopper Notice & Privacy Audit
 **Files:**
@@ -111,20 +111,20 @@
 - Create: `deploy/shopper-notice-template.md` (sourced from `specs/00-product-brief.md` §4 with prominent **Legal Review Required** header)
 - Create: `tests/integration/test_m7_privacy_audit.py`
 
-- [ ] **Step 1: Write automated privacy/secret audit test** scanning tracked repo files (excluding `antigravity-skills/` and test fixtures) for accidental `.mp4`/`.onnx`/`.db`/`.env` files, plaintext `rtsp://user:pass@` URLs, or `ultralytics` imports.
-- [ ] **Step 2: Write `deploy/Caddyfile`** terminating local TLS (`tls internal` default, configurable domain/cert) and proxying `/api/` + SSE (`flush_interval -1`) to `backend:8000` and `/` to `frontend`.
-- [ ] **Step 3: Update `deploy/docker-compose.yml`** and `deploy/shopper-notice-template.md`.
-- [ ] **Step 4: Run `docker compose config` & privacy audit test**.
-- [ ] **Step 5: Commit** — `git commit -m "feat(deploy): add Caddy local TLS, full compose stack, shopper notice, and privacy audit"`
+- [x] **Step 1: Write automated privacy/secret audit test** scanning tracked repo files (excluding `antigravity-skills/` and test fixtures) for accidental `.mp4`/`.onnx`/`.db`/`.env` files, plaintext `rtsp://user:pass@` URLs, or `ultralytics` imports.
+- [x] **Step 2: Write `deploy/Caddyfile`** terminating local TLS (`tls internal` default, configurable domain/cert) and proxying `/api/` + SSE (`flush_interval -1`) to `backend:8000` and `/` to `frontend`.
+- [x] **Step 3: Update `deploy/docker-compose.yml`** and `deploy/shopper-notice-template.md`.
+- [x] **Step 4: Run `docker compose config` & privacy audit test**.
+- [x] **Step 5: Commit** — `17e1078` (`feat(deploy): add Caddy local TLS, retention service, licence audit, and privacy tests`).
 
 ### Task 5: Root `README.md` & Store Pilot Preflight Checklist
 **Files:**
 - Create: `README.md`
 - Create: `deploy/pilot-checklist.md`
 
-- [ ] **Step 1: Write `README.md`** covering: overview, architecture diagram link (`specs/01-architecture.md`), hardware note (CPU default, GPU optional — link to benchmark tool, zero unmeasured camera claims), quickstart (`cp .env.example .env`, Docker Compose up, migrate, demo seed), running unit/integration/eval/benchmark tests, privacy summary, and `LICENSES.md` notice.
-- [ ] **Step 2: Write `deploy/pilot-checklist.md`** containing checkboxes for all 5 mandatory stress tests from Brief §5 (**crowds**, **poor lighting**, **blocked views**, **moved camera**, **lost internet/API outage**), signage placement + **legal counsel review sign-off**, credential rotation from `.env`, backup/restore test of Postgres volume, and retention purge dry-run.
-- [ ] **Step 3: Commit** — `git commit -m "docs: add README and store pilot preflight checklist"`
+- [x] **Step 1: Write `README.md`** covering: overview, architecture diagram link (`specs/01-architecture.md`), hardware note (CPU default, GPU optional — link to benchmark tool, zero unmeasured camera claims), quickstart (`cp .env.example .env`, Docker Compose up, migrate, demo seed), running unit/integration/eval/benchmark tests, privacy summary, and `LICENSES.md` notice.
+- [x] **Step 2: Write `deploy/pilot-checklist.md`** containing checkboxes for all 5 mandatory stress tests from Brief §5 (**crowds**, **poor lighting**, **blocked views**, **moved camera**, **lost internet/API outage**), signage placement + **legal counsel review sign-off**, credential rotation from `.env`, backup/restore test of Postgres volume, and retention purge dry-run. *(Canonical file at root `PILOT_CHECKLIST.md` with pointer at `deploy/pilot-checklist.md`.)*
+- [x] **Step 3: Commit** — `36227ab` (`docs: add README and store pilot preflight checklist`).
 
 ## 4. Automated & Manual Verification Commands (Definition of Done)
 
@@ -153,9 +153,20 @@ python -m vision.benchmark --help
 
 Before installing ShelfSense in a live store:
 
-- [ ] Fresh outputs for full pytest suite, vitest, Vite build, retention dry-run, Compose config, privacy audit, and benchmark report included.
-- [ ] Measured benchmark results reported honestly with exact hardware specs (no promised camera counts without measurements).
-- [ ] All pending real-store items flagged clearly (e.g., legal counsel sign-off on `deploy/shopper-notice-template.md`, physical RTSP camera test, Shelf v1 vs. v2 accuracy decision).
-- [ ] Plain-English summary (≤5 lines) + 1–3 key code spots (`path:start-end`) shared for human review.
-- [ ] Exact local deploy, run, backup, and rollback commands provided.
+- [x] Fresh outputs for full pytest suite, vitest, Vite build, retention dry-run, Compose config, privacy audit, and benchmark report included.
+- [x] Measured benchmark results reported honestly with exact hardware specs (no promised camera counts without measurements).
+- [x] All pending real-store items flagged clearly (e.g., legal counsel sign-off on `deploy/shopper-notice-template.md`, physical RTSP camera test, Shelf v1 vs. v2 accuracy decision).
+- [x] Plain-English summary (≤5 lines) + 1–3 key code spots (`path:start-end`) shared for human review.
+- [x] Exact local deploy, run, backup, and rollback commands provided.
 - [ ] **HARD STOP:** Wait for explicit owner & legal sign-off before live-store pilot deployment. *(Use `brief` before merging M7 and `session-handoff` when wrapping up.)*
+
+### Observed Verification Results (2026-12-29)
+- **`vision/tests`:** `63 passed in 9.26s`
+- **`backend/tests` + `tests/integration`:** `87 passed, 12 warnings in 133.71s (0:02:13)` (plus `test_retention_purge.py` re-run after CLI fix `662b85a`: `6 passed, 2 warnings in 3.11s`)
+- **`frontend` tests (`vitest --run`):** `5` files, `18 passed` (`5.09s`)
+- **`frontend` build (`tsc -b && vite build`):** exit `0` — `dist/assets/index-DTajrXZg.js 284.64 kB`, `index-CXFfKJx7.css 21.33 kB` (`967ms`)
+- **`npm --prefix frontend audit --omit=dev`:** `found 0 vulnerabilities` (full audit: `5` dev-only advisories in `vitest`/`@vitest/mocker`/`tinypool`/`jsdom`/`parse5` requiring breaking major upgrades)
+- **ONNX Runtime CPU Benchmark (`synthetic_in_memory`, 1280×720, 30 runs; `Windows-11-10.0.26300-SP0`, Intel Family 6 Model 186, `12` logical CPUs, `15.65 GB` RAM, `onnxruntime 1.32.0`, `CPUExecutionProvider`, `gpu_available: false`):**
+  - `yolox_s` 640×640: 1t `3.84 FPS` (P50 `257.60ms`, P95 `293.13ms`, `164.3 MB`), 2t `7.37 FPS` (P50 `131.33ms`), 4t `7.99 FPS` (P50 `123.60ms`, `2.08x`)
+  - `yolox_tiny` 416×416: 1t `15.32 FPS` (P50 `64.52ms`, P95 `76.16ms`, `113.7 MB`), 2t `25.02 FPS` (P50 `36.27ms`), 4t `28.54 FPS` (P50 `34.61ms`, P95 `42.61ms`, `114.2 MB`, `7.43x`)
+- **Docker Compose (`postgres`, `backend`, `frontend`, `caddy`):** `COMPOSE_CONFIG_EXIT=0` across `tls`, `vision`, `retention`; retention `--dry-run` skipped `is_demo` (`stores: []`); `--dry-run --include-demo` reported demo store (`retention_days: 30`, `0` raw rows to delete); Caddy TLS/SSE probe `CADDY_TLS_PROBE_OK=True` (`https://localhost:8443/api/v1/health` `200`, `/` `200`, `/api/v1/settings/shopper-notice` `200`, `/api/v1/alerts/stream` `200 text/event-stream`, immediate `: connected`).

@@ -1,75 +1,81 @@
-# ShelfSense — Session Handoff (Milestone 6 Complete — Awaiting Approval Before M7)
+# ShelfSense — Session Handoff (Milestone 7 Complete — Awaiting Final `main` Release Approval)
 
-> **Status:** **M0 (`220f300`), M1 (`6796004`), M2 (`9e5609a`), M3 (`f6b744f`), M4 (`4670ab3`), and M5 (`6fc0295`) are approved & merged into `main`. Milestone 6 (`M6-promo-engine.md`) is COMPLETE on branch `milestone/m6-promo-engine`**, paused at the **M6 Stop Gate** awaiting explicit human approval before starting **Milestone 7**.
+> **Status:** **M0 (`220f300`), M1 (`6796004`), M2 (`9e5609a`), M3 (`f6b744f`), M4 (`4670ab3`), M5 (`6fc0295`), and M6 (`6f58c5a` merged) are approved & merged into `main`. Milestone 7 (`M7-rtsp-privacy-pilot.md`) is COMPLETE on branch `milestone/m7-rtsp-privacy-pilot`**, paused at the **final M7 Stop Gate** awaiting explicit human approval before merging to `main` and beginning any real-store pilot.
 
 ---
 
 ## 1. Current State Snapshot
 
 - **Git:**
-  - `main`: includes merged M0–M5 (`6fc0295`).
-  - Active branch: **`milestone/m6-promo-engine`** (commits: `cd33d45` Tasks 1–2, `1f47383` Task 3, `dca5fd2` Task 4, plus M6 docs/handoff commit).
-- **Completed in M6:**
-  - **Explainable Promotion Rules Engine (`cd33d45`):** `backend/src/backend/services/promo_engine.py` implementing plain-code `FREQUENT_STOCKOUT_NO_PROMO` (highest precedence, excludes `false_alarm`, suppresses `HIGH_DWELL_LOW_SALES` for the same zone), `HIGH_DWELL_LOW_SALES`, and `QUIET_HOURS_OFFER` (`>= 28d` history, excludes closed hours and `store.open_hours_json.closed_dates`). Adjusts `effective_min_days = max(1, min_days - closed_in_14d)` so holiday closures (e.g. `2026-12-25` inside a 14d window on `2026-12-29`) do not falsely return `insufficient_data`.
-  - **Promotions REST API (`cd33d45`):** `backend/src/backend/api/v1/promotions.py` & `schemas/promotions.py`, mounted in `main.py`: `GET /api/v1/promotions/suggestions` (`owner`/`staff`), `POST /api/v1/promotions/suggestions/generate` (`owner` only, returns `200` with `insufficient_data` + reasons if below guards), `PATCH /api/v1/promotions/suggestions/{id}` (`owner` only, `409` on re-deciding non-`pending` rows, store-scoped).
-  - **Frontend Promotions Page (`1f47383`):** `PromotionEvidenceCard.tsx`, `PromotionsPage.tsx`, `PromotionsPage.test.tsx`, `api/client.ts`, `App.tsx` (replaced placeholder route), `styles/tokens.css`. Shows rule badge, status, date window in store timezone, sample size, observed metrics vs thresholds, mandatory comparison disclaimer, and owner-only Approve/Reject controls with optional note.
-  - **Demo Seed Integration Test (`dca5fd2`):** `tests/integration/test_m6_demo_promos.py` verifying all 3 `rule_code` values fire on the 60-day `demo_seed`, Rule 1 suppresses Rule 2 on `Party Snacks Shelf`, Rule 2 targets `Premium Coffee Shelf`, Rule 3 targets Tuesday `14:00`, all rows carry `is_demo=True` + disclaimer, and approve/reject persistence + `409` conflict guard work end-to-end.
+  - `main`: includes merged M0–M6.
+  - Active branch: **`milestone/m7-rtsp-privacy-pilot`**
+  - Commits:
+    - `0a26534` — `RtspVideoSource` (`Queue(maxsize=2)` drop-oldest, `1s..30s` jittered exponential backoff, env-var credential injection & error/log scrubbing, `15s` offline grace) + `worker.py` RTSP integration.
+    - `82e5df3` — Configurable 30-day retention purge (`backend/services/retention.py`), `deploy/shopper-notice-template.md`, `GET /api/v1/settings/shopper-notice`, and `SettingsPage` notice panel (`Print Notice` + `Download .md`).
+    - `a6134fa` — `vision/src/vision/benchmark.py` ONNX Runtime CPU/GPU benchmark CLI + tests.
+    - `17e1078` — `deploy/Caddyfile` (`tls internal`, unbuffered SSE `flush_interval -1`), updated `deploy/docker-compose.yml` (`tls`, `vision`, `retention` profiles), `.env.example`, full `LICENSES.md` audit, `tests/integration/test_m7_privacy_audit.py`.
+    - `36227ab` — Root `README.md`, `PILOT_CHECKLIST.md`, `deploy/pilot-checklist.md`.
+    - `662b85a` — Fix `retention.py` CLI entrypoint to use `get_session_factory()` (caught during live Docker dry-run) + CLI unit test.
+    - Plus M7 Stop Gate docs/handoff commit.
 
 ---
 
 ## 2. Fresh Verification Evidence (2026-12-29)
 
-- **`vision/tests`:** `56 passed in 6.11s`
-- **`backend/tests` + `test_m2_zone_worker.py` + `test_m3_offline_recovery.py` + `test_m6_demo_promos.py`:** `77 passed, 12 warnings in 118.69s`
-- **`frontend` tests (`vitest --run`):** `5` test files, `18 passed` (`4.38s`)
-- **`frontend` production build (`tsc -b && vite build`):** exit `0` — `dist/assets/index-1PMwW_gT.js 283.52 kB`, `dist/assets/index-Fwoc48xP.css 20.72 kB` (`703ms`)
-- **Docker Compose (`deploy-postgres-1` healthy, `deploy-backend-1` healthy, `deploy-frontend-1` started):**
-  - `STAFF: LIST= 200 GEN= 403`, `STAFF_PATCH: 403`
-  - `OWNER_GEN: 200 status= ok created= 3 expired= 0 codes= ['FREQUENT_STOCKOUT_NO_PROMO', 'HIGH_DWELL_LOW_SALES', 'QUIET_HOURS_OFFER']`
-  - `ASSERTIONS: party= ['FREQUENT_STOCKOUT_NO_PROMO'] coffee= ['HIGH_DWELL_LOW_SALES'] quiet= ['Quiet hours offer: Tuesday 14:00–16:00']`
-  - `OWNER_APPROVE: 200 status= approved`, `OWNER_REDECIDE: 409`, `REGEN_FOR_UI: 200 created= 3 expired= 2`, `FRONTEND_ROOT: 200`, `LIVE_M6_PROBE_OK=True`
+- **`vision/tests`:** `63 passed in 9.26s`
+- **`backend/tests` + `tests/integration`:** `87 passed, 12 warnings in 133.71s (0:02:13)` (plus `test_retention_purge.py` post-fix: `6 passed, 2 warnings in 3.11s`)
+- **`frontend` tests (`vitest --run`):** `5` files, `18 passed` (`5.09s`)
+- **`frontend` build (`tsc -b && vite build`):** exit `0` — `dist/assets/index-DTajrXZg.js 284.64 kB`, `index-CXFfKJx7.css 21.33 kB` (`967ms`)
+- **`npm --prefix frontend audit --omit=dev`:** `found 0 vulnerabilities` (`5` dev-only advisories in `vitest`/`jsdom` documented in `README.md`)
+- **Docker Compose (`postgres`, `backend`, `frontend`, `caddy`):**
+  - `COMPOSE_CONFIG_EXIT=0` across `--profile tls --profile vision --profile retention`
+  - `retention --dry-run`: exit `0`, skips `is_demo` (`stores: []`)
+  - `retention --dry-run --include-demo`: exit `0`, inspects `ShelfSense Demo Market` (`retention_days: 30`, `0` raw rows to delete)
+  - Caddy local TLS/SSE probe (`https://localhost:8443`): `CADDY_TLS_PROBE_OK=True` (`health` `200`, `/` `200`, `shopper-notice` `200`, `alerts/stream` `200 text/event-stream`, immediate `: connected`)
   - Backend container logs clean (`GET /api/v1/health 200 OK`, zero errors, zero secrets).
+- **ONNX Runtime CPU Benchmark (`synthetic_in_memory`, 1280×720, 30 runs; `Intel64 Family 6 Model 186`, `12` logical CPUs, `15.65 GB` RAM, `CPUExecutionProvider`, no GPU):**
+  - `yolox_s` 640×640: 1t `3.84 FPS` (P50 `257.60ms`), 2t `7.37 FPS` (P50 `131.33ms`), 4t `7.99 FPS` (P50 `123.60ms`, `164.3 MB` RSS, `2.08x`)
+  - `yolox_tiny` 416×416: 1t `15.32 FPS` (P50 `64.52ms`), 2t `25.02 FPS` (P50 `36.27ms`), 4t `28.54 FPS` (P50 `34.61ms`, P95 `42.61ms`, `114.2 MB` RSS, `7.43x`)
 
 ---
 
-## 3. Running Stack & Verified Commands
+## 3. Running Stack & Operational Commands
 
-- **UI:** `http://localhost:5173` (Demo `owner`: `owner@demo.shelfsense.local`, Demo `staff`: `staff@demo.shelfsense.local`, passwords in local gitignored `.env`).
+- **Dev UI (HTTP):** `http://localhost:5173`
+- **Local TLS UI (HTTPS):** `https://localhost:8443` (self-signed `tls internal` via Caddy)
+- **Demo accounts:** `owner@demo.shelfsense.local` / `staff@demo.shelfsense.local` (passwords in local gitignored `.env`).
 
 ```powershell
-# Start / rebuild stack
-docker compose -f deploy/docker-compose.yml --env-file .env up -d --build
+# Start stack with local TLS
+docker compose -f deploy/docker-compose.yml --env-file .env --profile tls up -d --build
 
-# Test suites
-.\.venv\Scripts\pytest.exe vision/tests -v
-.\.venv\Scripts\pytest.exe backend/tests tests/integration/test_m2_zone_worker.py tests/integration/test_m3_offline_recovery.py tests/integration/test_m6_demo_promos.py -v
-npm --prefix frontend test -- --run
-npm --prefix frontend run build
+# Retention dry-run
+docker compose -f deploy/docker-compose.yml --env-file .env exec backend python -m backend.services.retention --dry-run
+
+# Backup & restore Postgres
+docker compose -f deploy/docker-compose.yml --env-file .env exec -T postgres pg_dump -U shelfsense shelfsense > backup_shelfsense.sql
+Get-Content backup_shelfsense.sql | docker compose -f deploy/docker-compose.yml --env-file .env exec -T postgres psql -U shelfsense shelfsense
+
+# Rollback
+docker compose -f deploy/docker-compose.yml --env-file .env down
+git checkout <previous-verified-commit>
+docker compose -f deploy/docker-compose.yml --env-file .env up -d --build
 ```
 
 ---
 
-## 4. Known Stubs, Limitations & Unbuilt Milestones
+## 4. Pending Real-Store Pilot Items (Do Not Claim Completed)
 
-- **Rule-based recommendations only:** MVP promotion suggestions are deterministic plain-code rules (zero ML), never applied automatically, and never claim post-promo effectiveness without a matched comparison period.
-- **Demo Mode:** Current UI displays clearly watermarked synthetic `is_demo = true` data (`60`-day seeded dataset).
-- **Real-store accuracy:** `UNMEASURED — pending consented local retail footage`.
-- **Detector hooks (M2/M4):** `_get_snapshot_detector()` and `_get_reference_detector()` default to `None` until wired to lazy ONNX loading on real footage.
-- **Unbuilt milestone:** **M7** (`specs/tasks/M7-rtsp-privacy-pilot.md`) — live RTSP exponential backoff reconnect, configurable 30-day retention cleanup job, ONNX Runtime benchmark comparison, shopper privacy notice template, README, and store pilot preflight checklist.
+- **Legal review:** Qualified counsel must review and adapt `deploy/shopper-notice-template.md` before posting signage or processing real shopper video.
+- **Physical RTSP & 5 stress tests:** Physical store camera testing (crowds, poor lighting, blocked views, moved/bumped camera, lost internet/API outage) remains pending on-site access.
+- **Real-store accuracy:** `UNMEASURED — pending consented local retail footage` (including Shelf v1 vs. v2 decision).
+- **Detector hooks (M2/M4):** `_get_snapshot_detector()` and `_get_reference_detector()` default to `None` until wired to lazy ONNX loading on real store footage.
+- **Target hardware capacity:** No camera-per-host count may be promised until `python -m vision.benchmark --clip <local_clip>` is measured on the actual store PC.
 
 ---
 
-## 5. Exact Prompt to Start Milestone 7 Cleanly (After Approving M6)
+## 5. Final Merge Prompt (After Explicit Approval)
 
 ```text
-M6 approved. Merge `milestone/m6-promo-engine` cleanly (`--no-ff`) into `main`, branch `milestone/m7-rtsp-privacy-pilot`, and execute **Milestone 7 (`specs/tasks/M7-rtsp-privacy-pilot.md`)** using `finishing-a-development-branch`, `executing-plans`, `test-driven-development`, and `verification-before-completion`.
-
-Read `SESSION_HANDOFF.md`, `AGENTS.md`, `LICENSES.md`, `specs/00-product-brief.md`, `specs/01-architecture.md`, `specs/03-vision-interfaces.md`, and `specs/tasks/M7-rtsp-privacy-pilot.md`.
-
-Key locked notes:
-- Live RTSP client with bounded frame-dropping queue, exponential backoff reconnect, and env-var credential resolution only (no secrets logged or echoed).
-- Configurable retention cleanup job (default 30 days for detailed events + blurred snapshots/alert crops; preserve hourly aggregates).
-- Honest ONNX Runtime CPU benchmark (record exact measured FPS, latency, RAM; keep real-store accuracy marked UNMEASURED pending consented local footage).
-- Shopper privacy notice template (flagged as requiring legal review before live store use), complete README, and store pilot preflight checklist.
-- Follow strict RED -> GREEN TDD, run full suites + Docker verification, update `M7-rtsp-privacy-pilot.md` and `SESSION_HANDOFF.md`, and HARD STOP at the M7 Stop Gate.
+M7 approved. Merge `milestone/m7-rtsp-privacy-pilot` cleanly (`--no-ff`) into `main`, verify `git status` and core tests, and tag the MVP pilot-ready release (e.g., `v0.1.0-mvp`).
 ```
