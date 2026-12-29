@@ -140,7 +140,7 @@ Before starting **M7 — Live RTSP, Privacy, Deployment & Pilot**:
 - [x] Explicit statement confirming suggestions are rule-based, synthetic (`is_demo`) in Demo Mode, and never applied automatically.
 - [x] Plain-English summary (≤5 lines) + 1–3 key code spots (`path:start-end`) shared for human review.
 - [x] Exact local run commands provided.
-- [ ] **HARD STOP:** Wait for explicit human approval before starting M7.
+- [x] **HARD STOP:** Wait for explicit human approval before starting M7. *(Approved 2026-12-29)*
 
 ### Observed Verification Results (2026-12-29)
 - **`vision/tests`:** `56 passed in 6.11s`
