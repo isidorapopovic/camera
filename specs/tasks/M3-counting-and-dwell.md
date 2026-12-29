@@ -171,7 +171,7 @@ Before starting **M4 — Shelf Monitoring & Alerts**:
 - [x] Honest report of unmeasured real-clip accuracy and explicit note that UI charts are not yet wired (M5) and shelf monitoring is not yet wired (M4).
 - [x] Plain-English summary (≤5 lines) + 1–3 key code spots (`path:start-end`) shared for human review.
 - [x] Exact local run commands provided.
-- [ ] **HARD STOP:** Wait for explicit human approval before starting M4.
+- [x] **HARD STOP:** Wait for explicit human approval before starting M4.
 
 ## 6. Observed Verification Results (2026-12-29)
 
