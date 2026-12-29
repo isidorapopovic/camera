@@ -280,3 +280,25 @@ def test_concurrent_duplicate_ingest_and_double_patch_races(fuzz_env: dict[str, 
     with ThreadPoolExecutor(max_workers=2) as pool:
         promo_codes = sorted(pool.map(lambda _: _patch(f"/api/v1/promotions/suggestions/{fuzz_env['promo_id']}", {"action": "approve"}), range(2)))
     assert promo_codes == [200, 409], f"Promo double-PATCH race returned {promo_codes}"
+
+
+def test_preview_frame_rejects_corrupt_and_oversized_jpeg_payloads(fuzz_env: dict[str, str]) -> None:
+    from backend.services.live_preview import MAX_PREVIEW_BYTES, live_preview_store
+
+    app = create_app()
+    headers = {"Authorization": f"Bearer {fuzz_env['ingest_key']}"}
+    url = f"/api/v1/ingest/cameras/{fuzz_env['cam_id']}/preview-frame"
+    live_preview_store.clear()
+    try:
+        with TestClient(app) as c:
+            for label, payload, expected in (
+                ("empty", b"", 422),
+                ("png_magic", b"\x89PNG\r\n\x1a\nfake", 422),
+                ("truncated_soi", b"\xff\xd8abc", 422),
+                ("oversized", b"\xff\xd8" + (b"x" * (MAX_PREVIEW_BYTES + 64)) + b"\xff\xd9", 413),
+            ):
+                r = c.post(url, headers=headers, files={"frame": (f"{label}.jpg", payload, "image/jpeg")})
+                assert r.status_code == expected, f"{label}: expected {expected}, got {r.status_code}"
+                _assert_clean_error(r)
+    finally:
+        live_preview_store.clear()

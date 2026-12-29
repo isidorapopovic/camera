@@ -158,6 +158,13 @@ def _png_bytes() -> bytes:
     return buf.tobytes()
 
 
+def _jpeg_bytes(color_bgr: tuple[int, int, int]) -> bytes:
+    img = np.full((48, 64, 3), color_bgr, dtype=np.uint8)
+    ok, buf = cv2.imencode(".jpg", img, [int(cv2.IMWRITE_JPEG_QUALITY), 70])
+    assert ok
+    return buf.tobytes()
+
+
 @pytest.fixture()
 def matrix_env(tmp_path: Path, monkeypatch):
     url = _setup_test_db()
@@ -451,3 +458,46 @@ def test_sse_hub_never_leaks_store_a_alert_to_store_b_subscriber() -> None:
     ev_a, ev_b = asyncio.run(_run())
     assert len(ev_a) == 1 and ev_a[0]["data"]["id"] == "alert-a"
     assert ev_b == []
+
+
+def test_live_preview_endpoints_enforce_store_isolation(matrix_env: dict[str, str]) -> None:
+    from backend.services.live_preview import live_preview_store
+
+    app = create_app()
+    ingest_headers = {"Authorization": f"Bearer {matrix_env['ingest_key']}"}
+    hud_jpg = _jpeg_bytes((20, 120, 220))
+    clean_jpg = _jpeg_bytes((80, 80, 80))
+    live_preview_store.clear()
+    try:
+        with TestClient(app) as worker:
+            r_push = worker.post(
+                f"/api/v1/ingest/cameras/{matrix_env['cam_a']}/preview-frame",
+                headers=ingest_headers,
+                files={
+                    "frame": ("hud.jpg", hud_jpg, "image/jpeg"),
+                    "clean_frame": ("clean.jpg", clean_jpg, "image/jpeg"),
+                },
+                data={"fps": "2.5", "active_tracks": "2", "status": "online"},
+            )
+            assert r_push.status_code == 200
+
+        for email in (matrix_env["owner_a"], matrix_env["staff_a"]):
+            with TestClient(app) as ua:
+                ua.post("/api/v1/auth/login", json={"email": email, "password": matrix_env["password"]}).raise_for_status()
+                r_hud = ua.get(f"/api/v1/cameras/{matrix_env['cam_a']}/preview.jpg?hud=true")
+                assert r_hud.status_code == 200 and r_hud.headers["content-type"].startswith("image/jpeg")
+                assert r_hud.content == hud_jpg
+                r_clean = ua.get(f"/api/v1/cameras/{matrix_env['cam_a']}/preview.jpg?hud=false")
+                assert r_clean.status_code == 200 and r_clean.content == clean_jpg
+                ls = ua.get("/api/v1/cameras/live-status").json()
+                entry = next(x for x in ls if x["camera_id"] == matrix_env["cam_a"])
+                assert entry["is_live"] is True
+
+        with TestClient(app) as ub:
+            ub.post("/api/v1/auth/login", json={"email": matrix_env["owner_b"], "password": matrix_env["password"]}).raise_for_status()
+            assert ub.get(f"/api/v1/cameras/{matrix_env['cam_a']}/preview.jpg").status_code == 404
+            assert ub.get(f"/api/v1/cameras/{matrix_env['cam_a']}/live.mjpeg").status_code == 404
+            ls_b = ub.get("/api/v1/cameras/live-status").json()
+            assert all(x["camera_id"] != matrix_env["cam_a"] for x in ls_b)
+    finally:
+        live_preview_store.clear()

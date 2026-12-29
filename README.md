@@ -14,7 +14,8 @@ ShelfSense is a local-only retail foot-traffic and shelf availability analytics 
 
 - **Decoupled Python vision worker (`/vision`):** Apache-2.0 Megvii YOLOX ONNX Runtime detector (`yolox_tiny.onnx` default, `yolox_s.onnx` baseline), in-repo MIT ByteTrack tracker (pure motion/IoU, zero ReID/biometrics), directed entrance line crossing, dwell/track-loss stitching, Shelf v1 reference-image comparison with occlusion guard, mandatory `PersonBlurFilter`, SQLite WAL offline event buffer, and live `RtspVideoSource` (`Queue(maxsize=2)` drop-oldest, `1s..30s` jittered backoff, env-var credential scrubbing, `15s` offline grace).
 - **FastAPI backend (`/backend`):** PostgreSQL 16 + Alembic migrations (pure-permissive `pg8000` + `asyncpg` drivers — zero LGPL), Argon2id cookie sessions (`HttpOnly`, `SameSite=Lax`), `owner`/`staff` RBAC, `INGEST_API_KEY` worker isolation, idempotent `/api/v1/ingest/events`, incremental hourly rollups, DB-locked alert hysteresis with store-scoped SSE (`/api/v1/alerts/stream`), idempotent 9-column Sales CSV import, explainable plain-code promotion rules engine, configurable 30-day retention purge job, and secret-redacting JSON logs.
-- **React + TypeScript dashboard (`/frontend`):** Zero-dependency SVG trend charts & spatial polygon heatmaps, persistent **SYNTHETIC DEMO MODE** banner when viewing `is_demo = true` data, **Overview**, **Zones and heatmap**, **Shelves and alerts**, **Sales and attention**, **Promotions**, **Cameras and setup**, and **Settings** (including printable/downloadable shopper privacy notice template).
+- **React + TypeScript dashboard (`/frontend`):** Live **RAM-only blurred camera wall & Inspector Modal** (with `HUD overlays: ON/OFF` toggle, locked `Person blur: LOCKED ON`, `15s` TTL offline fallback, and `SYNTHETIC DEMO SIMULATION` for `is_demo = true`), zero-dependency SVG trend charts & spatial polygon heatmaps, persistent **SYNTHETIC DEMO MODE** banner when viewing `is_demo = true` data, **Overview**, **Zones and heatmap**, **Shelves and alerts**, **Sales and attention**, **Promotions**, **Cameras and setup**, and **Settings** (including printable/downloadable shopper privacy notice template).
+- **Demo & narration tooling (`/scripts`):** Repeatable `1280×720` Playwright walkthrough recorder (`scripts/record_walkthrough.mjs`) and licence-clean isolated `gTTS` English/Serbian narration tool (`scripts/narrate_walkthrough.py`, ducked procedural ambient pad; outputs strictly gitignored in `recordings/`).
 - **Single-host deployment (`/deploy`):** Docker Compose stack (`postgres`, `backend`, `frontend`) with optional profiles for `tls` (Caddy local HTTPS with `flush_interval -1` for SSE), `vision` (worker), and `retention` (daily purge loop).
 
 ---
@@ -110,12 +111,12 @@ docker compose -f deploy/docker-compose.yml --env-file .env --profile tls --prof
   2. `vision-tests` — Python `3.13` + `uv`, cached SHA-256-verified `yolox_tiny.onnx` & `yolox_s.onnx`, runs `pytest vision/tests -v`.
   3. `backend-and-security-tests` — `postgres:16-alpine` service container, `alembic upgrade head`, cached `yolox_tiny.onnx`, runs `pytest backend/tests tests/integration tests/security -v`.
   4. `frontend-and-compose` — Node `22`, `npm ci`, `npm audit --omit=dev`, `npm test -- --run`, `npm run build`, and `docker compose config` across `tls`, `vision`, and `retention` profiles.
-- **Measured local verification (2026-12-29):**
-  - `vision/tests`: **`72 passed`** (`13.51s`)
-  - `backend/tests` + `tests/integration` + `tests/security` (7-actor / 100%-route coverage in `test_auth_tenant_matrix.py`, fuzz/traversal/race suite in `test_input_fuzz_and_traversal.py`, fixed recursive route audit in `test_m7_privacy_audit.py`): **`100 passed`** (`193.51s`)
-  - `frontend`: **`5 files / 18 passed`** (`8.04s`), `vite build` exit `0`, `npm audit --omit=dev`: **`0 vulnerabilities`**
+- **Measured local verification on unified `main` (`v0.2.0-live-wall-ci`, 2026-12-29):**
+  - `vision/tests`: **`75 passed`** (`15.70s`)
+  - `backend/tests` + `tests/integration` + `tests/security` (7-actor / 100%-route coverage across all 51 `/api/v1/*` routes in `test_auth_tenant_matrix.py`, explicit live-preview isolation, corrupt/oversized JPEG fuzz, fuzz/traversal/race suite in `test_input_fuzz_and_traversal.py`, fixed recursive route audit in `test_m7_privacy_audit.py`): **`104 passed`** (`155.24s`)
+  - `frontend`: **`6 files / 21 passed`** (`9.69s`), `vite build` exit `0`, `npm audit --omit=dev`: **`0 vulnerabilities`**
   - `docker compose ... --profile tls --profile vision --profile retention config --quiet`: exit `0`
-  - Playwright UI chaos audit (`scripts/ui_chaos_audit.mjs --seed 42 --actions 200`): **`PASS`** (`pageErrors=0`, `consoleErrors=0`, `http5xx=0`, `leakedTraces=0`, `staffSaveHidden=true`)
+  - Playwright UI chaos audit (`scripts/ui_chaos_audit.mjs --seed 42 --actions 200` on rebuilt Docker stack): **`PASS`** (`60.5s`, `1419` `2xx`, `30` `3xx`, `31` expected `4xx`, `pageErrors=0`, `consoleErrors=0`, `http5xx=0`, `leakedTraces=0`, `staffSaveHidden=true`)
 
 ### Backup, Restore & Rollback
 

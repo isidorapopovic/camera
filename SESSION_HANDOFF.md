@@ -1,10 +1,6 @@
-# ShelfSense — Post-MVP Release Handoff (`v0.1.0-pilot-ready`)
+# ShelfSense — Release Handoff (`v0.2.0-live-wall-ci`)
 
-> **Release Status:** **ALL 8 MILESTONES (M0–M7) ARE APPROVED AND MERGED INTO `main` (`9367f74`, synced with `origin/main`).**  
-> **Active Feature / Hardening Branches (awaiting merge approval):**
-> - `feat/live-camera-overview` (`b8651dd`) — privacy-safe RAM-only live camera wall, HUD toggle with locked person blur, Inspector Modal, synthetic demo simulation, and repeatable EN/SR narration tool (`scripts/narrate_walkthrough.py`).
-> - `chore/ci-and-chaos-audit` (current HEAD) — 4-job GitHub Actions CI, fixed route-auth audit, 7-actor cross-tenant matrix, fuzz/traversal/concurrency suite + 4 real bug fixes, and 200-action Playwright UI chaos stress audit.
->
+> **Release Status:** **ALL 8 MILESTONES (M0–M7), LIVE CAMERA WALL, EN/SR DEMO NARRATION, 4-JOB CI, AND SECURITY/CHAOS HARDENING ARE MERGED INTO `main` AND READY FOR `v0.2.0-live-wall-ci`.**  
 > ShelfSense is **software-ready for a single-store pilot**. Live-store deployment remains gated on physical store validation (`PILOT_CHECKLIST.md`) and qualified legal counsel sign-off on `deploy/shopper-notice-template.md`.
 
 ---
@@ -83,9 +79,9 @@ docker compose -f deploy/docker-compose.yml --env-file .env up -d --build
 4. **Leading-whitespace CSV formula bypass (`services/analytics_queries.py`):** `" =1+1"` bypassed leading-character check in `escape_csv_cell`. Fixed with `lstrip(" ")`.
 5. **Concurrent double-`PATCH` race (`services/alerts.py`, `api/v1/promotions.py`):** Simultaneous alert resolve / promo approve returned `[200, 200]`. Fixed with `.with_for_update()` → deterministic `[200, 409]`.
 
-**Verified on `chore/ci-and-chaos-audit`:**
-- `pytest vision/tests -v`: `72 passed in 13.51s`
-- `pytest backend/tests tests/integration tests/security -v`: `100 passed, 18 warnings in 193.51s`
-- `npm --prefix frontend test -- --run`: `5 files / 18 passed` (`8.04s`), `vite build` exit `0` (`3.54s`), `npm audit --omit=dev`: `0 vulnerabilities`
-- `docker compose -f deploy/docker-compose.yml --env-file .env.example --profile tls --profile vision --profile retention config --quiet`: exit `0`
-- `node scripts/ui_chaos_audit.mjs --seed 42 --actions 200`: `PASS` (`76.3s`, `1288` `2xx`, `150` `3xx`, `29` expected `4xx`, `pageErrors=0`, `consoleErrors=0`, `http5xx=0`, `leakedTraces=0`, `staffSaveHidden=true`; report in gitignored `recordings/chaos_audit_report.json`)
+**Verified on unified `main` (`v0.2.0-live-wall-ci`, 2026-12-29):**
+- `pytest vision/tests -v`: `75 passed in 15.70s`
+- `pytest backend/tests tests/integration tests/security -v`: `104 passed, 27 warnings in 155.24s` (includes 7-actor / 100%-route coverage across all 51 `/api/v1/*` routes, live-preview cross-tenant `404`, and corrupt/oversized JPEG fuzz checks)
+- `npm --prefix frontend test -- --run`: `6 files / 21 passed` (`9.69s`), `vite build` exit `0` (`999ms`), `npm audit --omit=dev`: `0 vulnerabilities`
+- `docker compose --env-file .env -f deploy/docker-compose.yml up -d --build backend frontend`: both rebuilt and healthy
+- `node scripts/ui_chaos_audit.mjs --seed 42 --actions 200`: `PASS` (`60.5s`, `1419` `2xx`, `30` `3xx`, `31` expected `4xx`, `pageErrors=0`, `consoleErrors=0`, `http5xx=0`, `leakedTraces=0`, `staffSaveHidden=true`; report in gitignored `recordings/chaos_audit_report.json`)
