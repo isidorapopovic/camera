@@ -67,4 +67,4 @@ ShelfSense requires permissive, commercially usable licences for **both source c
 | `vite` | `/frontend` | MIT | `6.4.6` | `Approved` | 2026-12-29 | `@vitejs/plugin-react` `4.7.0` MIT |
 | `vitest` | `/frontend` (dev) | MIT | `3.2.7` | `Approved` | 2026-12-29 | `jsdom` `26.1.0` MIT, `@testing-library/*` MIT |
 | `tailwindcss` (optional) | `/frontend` | MIT (expected) | TBD | `Planned — verify before install` | — | — |
-| Charting library (TBD) | `/frontend` | MIT / Apache-2.0 / BSD required | TBD | `TBD` | — | Select before Milestone 5 |
+| Built-in SVG charts (in-repo React + TS) | `/frontend` | MIT (in-repo) | N/A | `Approved` | 2026-12-29 | Zero-dependency responsive SVG trend charts & polygon heatmaps (avoids React 19 peer conflicts) |

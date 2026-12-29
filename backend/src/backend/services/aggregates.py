@@ -50,6 +50,39 @@ def apply_visit_to_hourly(
     db.execute(stmt)
 
 
+def apply_sales_to_hourly(
+    db: Session,
+    *,
+    store_id: UUID,
+    occurred_at_utc: datetime,
+    units_delta: Decimal,
+    net_amount_delta: Decimal,
+    tx_count_delta: int,
+    is_demo: bool = False,
+) -> None:
+    bucket = truncate_to_utc_hour(occurred_at_utc)
+    now = datetime.now(tz=timezone.utc)
+    stmt = pg_insert(HourlyStoreMetric).values(
+        store_id=store_id,
+        bucket_start_utc=bucket,
+        sales_units=units_delta,
+        sales_net_amount=net_amount_delta,
+        transaction_count=tx_count_delta,
+        is_demo=is_demo,
+        updated_at_utc=now,
+    )
+    stmt = stmt.on_conflict_do_update(
+        constraint="uq_hourly_store_bucket",
+        set_={
+            "sales_units": HourlyStoreMetric.sales_units + units_delta,
+            "sales_net_amount": HourlyStoreMetric.sales_net_amount + net_amount_delta,
+            "transaction_count": HourlyStoreMetric.transaction_count + tx_count_delta,
+            "updated_at_utc": now,
+        },
+    )
+    db.execute(stmt)
+
+
 def apply_dwell_to_hourly(
     db: Session,
     *,

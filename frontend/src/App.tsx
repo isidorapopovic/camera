@@ -3,8 +3,12 @@ import { api, type StoreProfile, type UserProfile } from "./api/client";
 import { Layout, NAV_ITEMS, type NavKey } from "./components/Layout";
 import { CamerasSetupPage } from "./pages/CamerasSetupPage";
 import { LoginPage } from "./pages/LoginPage";
+import { OverviewPage } from "./pages/OverviewPage";
 import { PlaceholderPage } from "./pages/PlaceholderPage";
+import { SalesPage } from "./pages/SalesPage";
+import { SettingsPage } from "./pages/SettingsPage";
 import { ShelvesAlertsPage } from "./pages/ShelvesAlertsPage";
+import { ZonesHeatmapPage } from "./pages/ZonesHeatmapPage";
 
 export default function App() {
   const [user, setUser] = useState<UserProfile | null>(null);
@@ -68,10 +72,18 @@ export default function App() {
       onSelectNav={setActiveNav}
       onLogout={handleLogout}
     >
-      {activeNav === "cameras" ? (
-        <CamerasSetupPage role={user.role} />
+      {activeNav === "overview" ? (
+        <OverviewPage storeTimezone={store.timezone} />
+      ) : activeNav === "zones" ? (
+        <ZonesHeatmapPage storeTimezone={store.timezone} />
       ) : activeNav === "shelves" ? (
         <ShelvesAlertsPage role={user.role} storeTimezone={store.timezone} />
+      ) : activeNav === "sales" ? (
+        <SalesPage role={user.role} storeTimezone={store.timezone} />
+      ) : activeNav === "cameras" ? (
+        <CamerasSetupPage role={user.role} />
+      ) : activeNav === "settings" ? (
+        <SettingsPage role={user.role} onStoreUpdated={setStore} />
       ) : (
         <PlaceholderPage
           title={currentItem.label}
