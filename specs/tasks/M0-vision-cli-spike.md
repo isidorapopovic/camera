@@ -126,14 +126,11 @@
   - `ReferenceCompareV1(occlusion_margin_norm=0.02, max_occlusion_ratio=0.05, min_homography_inliers=15, max_camera_shift_norm=0.05, min_luminance=20, max_luminance=235, min_laplacian_var=40.0, full_threshold=0.70, low_threshold=0.30)` implementing `ShelfChecker` (`method_version = "ref_cmp_v1"`).
   - `AlertHysteresis(n_open: int = 3, m_close: int = 2, max_occlusion_freeze_sec: float = 600.0, false_alarm_cooldown_sec: float = 7200.0).update(result: ShelfCheckResult) -> HysteresisTransition`.
 
-- [ ] **Step 1: Write failing tests** on synthetic numpy frames:
-  - `test_blur_modifies_person_region_and_leaves_original_immutable`.
-  - `test_shelf_missing_reference_returns_unknown`, `test_shelf_dark_frame_returns_unknown`, `test_shelf_blurred_frame_returns_unknown`, `test_shelf_person_overlap_above_5pct_returns_occluded`, `test_shelf_shifted_background_returns_camera_moved`, `test_shelf_distinguishes_full_and_empty_synthetic_refs`.
-  - `test_hysteresis_requires_3_empty_to_open`, `test_occlusion_freezes_counter_without_reset`, `test_2_full_auto_resolves`, `test_low_escalates_to_empty_in_place`.
-- [ ] **Step 2: Run tests to verify red** — `pytest vision/tests/unit/test_privacy_blur.py vision/tests/unit/test_shelf_v1.py vision/tests/unit/test_hysteresis.py -v`.
-- [ ] **Step 3: Implement** Gaussian blur with proportional kernel, pre-check gates + ORB/AKAZE homography + CLAHE `4×2` sub-grid SSIM/histogram/edge scoring, and hysteresis state machine per `specs/04-analytics-and-promos.md` §2.
-- [ ] **Step 4: Run tests to verify green**.
-- [ ] **Step 5: Commit** — `git commit -m "feat(vision): add person blur, shelf v1 checker, and alert hysteresis"`
+- [x] **Step 1: Write failing tests** on synthetic numpy frames (`test_privacy_blur.py`, `test_shelf_v1.py`, `test_hysteresis.py` — including locked prolonged-occlusion counter reset + `camera_degraded` and same-or-lower severity `false_alarm` cooldown).
+- [x] **Step 2: Run tests to verify red** — confirmed `ModuleNotFoundError` before implementation.
+- [x] **Step 3: Implement** Gaussian blur with proportional kernel, pre-check gates + ORB homography + CLAHE `4×2` sub-grid SSIM/histogram/edge scoring, and hysteresis state machine per `specs/04-analytics-and-promos.md` §2.
+- [x] **Step 4: Run tests to verify green** — `.\.venv\Scripts\pytest.exe vision/tests/unit/test_privacy_blur.py vision/tests/unit/test_shelf_v1.py vision/tests/unit/test_hysteresis.py -v` (`14 passed in 0.70s`).
+- [x] **Step 5: Commit** — committed on `milestone/m0-vision-spike`.
 
 ### Task 5: Real Adapters (`FileVideoSource`, `YoloxOnnxDetector`, `ByteTrackAdapter`)
 **Files:**
