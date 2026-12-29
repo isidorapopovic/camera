@@ -158,7 +158,7 @@ Before installing ShelfSense in a live store:
 - [x] All pending real-store items flagged clearly (e.g., legal counsel sign-off on `deploy/shopper-notice-template.md`, physical RTSP camera test, Shelf v1 vs. v2 accuracy decision).
 - [x] Plain-English summary (≤5 lines) + 1–3 key code spots (`path:start-end`) shared for human review.
 - [x] Exact local deploy, run, backup, and rollback commands provided.
-- [ ] **HARD STOP:** Wait for explicit owner & legal sign-off before live-store pilot deployment. *(Use `brief` before merging M7 and `session-handoff` when wrapping up.)*
+- [x] **HARD STOP:** Software release approved for merge to `main` (2026-12-29); live-store deployment remains gated on physical pilot checklist (`PILOT_CHECKLIST.md`) & legal counsel sign-off (`deploy/shopper-notice-template.md`).
 
 ### Observed Verification Results (2026-12-29 — updated after fail-closed ONNX blur fix `03b9206`)
 - **`vision/tests`:** `63 passed in 19.73s`
