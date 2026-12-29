@@ -100,8 +100,8 @@ def _load_references(path: Path | None, zones: list[ZoneConfig]) -> dict[UUID, S
             continue
         full_p = entry.get("full_path")
         empty_p = entry.get("empty_path")
-        full_img = cv2.imread(str(full_p)) if full_p else None
-        empty_img = cv2.imread(str(empty_p)) if empty_p else None
+        full_img = cv2.imread(str(full_p)) if (full_p and Path(full_p).is_file()) else None
+        empty_img = cv2.imread(str(empty_p)) if (empty_p and Path(empty_p).is_file()) else None
         bundles[zid] = ShelfReferenceBundle(zone_id=zid, full_image_bgr=full_img, empty_image_bgr=empty_img)
     return bundles
 
@@ -378,6 +378,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--synthetic-bench", action="store_true", help="Run CPU latency benchmark on temp synthetic MP4")
     parser.add_argument("--duration-sec", type=float, default=10.0, help="Duration of --synthetic-bench clip")
     parser.add_argument("--out", type=Path, default=Path("eval_report_m0.json"))
+    parser.add_argument("--md-out", type=Path, default=None, help="Optional Markdown pilot accuracy scorecard path")
     args = parser.parse_args(argv)
 
     if args.synthetic_bench:
@@ -423,6 +424,11 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     args.out.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    if args.md_out is not None:
+        from vision.clip_prep import render_pilot_scorecard
+
+        args.md_out.parent.mkdir(parents=True, exist_ok=True)
+        args.md_out.write_text(render_pilot_scorecard(report), encoding="utf-8")
     print(json.dumps(report, indent=2))
     return 0
 
