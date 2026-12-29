@@ -221,3 +221,4 @@ class HeartbeatIn(BaseModel):
     memory_rss_mb: float = Field(default=0.0, ge=0.0)
     buffer_pending_count: int = Field(default=0, ge=0)
     execution_provider: str = "unknown"
+    reported_minutes: int | None = Field(default=None, ge=0, le=60)

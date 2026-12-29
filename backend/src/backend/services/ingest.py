@@ -17,6 +17,12 @@ from backend.schemas.ingest import (
     RejectedEventOut,
     VisitPayloadIn,
 )
+from backend.services.aggregates import (
+    apply_dwell_to_hourly,
+    apply_visit_to_hourly,
+    record_camera_minute,
+    sync_camera_health_alert,
+)
 
 
 def _raw_event_id(raw: dict) -> str | None:
@@ -116,6 +122,13 @@ def ingest_event_batch(db: Session, batch: EventBatchIn) -> IngestBatchOut:
                     if inserted_id is None:
                         out.duplicates.append(env.event_id)
                     else:
+                        apply_visit_to_hourly(
+                            db,
+                            store_id=env.store_id,
+                            occurred_at_utc=env.occurred_at_utc,
+                            direction=payload.direction,
+                            is_demo=cam.is_demo,
+                        )
                         out.accepted.append(env.event_id)
 
                 elif env.type == "dwell_event":
@@ -155,12 +168,33 @@ def ingest_event_batch(db: Session, batch: EventBatchIn) -> IngestBatchOut:
                     if inserted_id is None:
                         out.duplicates.append(env.event_id)
                     else:
+                        apply_dwell_to_hourly(
+                            db,
+                            store_id=env.store_id,
+                            zone_id=payload.zone_id,
+                            entered_at_utc=payload.entered_at_utc,
+                            duration_sec=payload.duration_sec,
+                            is_stop=payload.is_stop,
+                            is_engaged=payload.is_engaged,
+                            is_demo=cam.is_demo,
+                        )
                         out.accepted.append(env.event_id)
 
                 elif env.type == "camera_health":
                     payload = CameraHealthPayloadIn.model_validate(env.payload)
                     cam.status = payload.status
                     cam.last_heartbeat_utc = env.occurred_at_utc
+                    minutes = payload.reported_minutes if payload.reported_minutes is not None else 1
+                    record_camera_minute(
+                        db,
+                        store_id=env.store_id,
+                        camera_id=cam.id,
+                        bucket_start_utc=env.occurred_at_utc,
+                        is_valid=(payload.status == "online"),
+                        minutes=minutes,
+                        is_demo=cam.is_demo,
+                    )
+                    sync_camera_health_alert(db, cam=cam, status=payload.status, now_utc=env.occurred_at_utc)
                     out.accepted.append(env.event_id)
 
                 else:
