@@ -61,11 +61,11 @@
 **Interfaces:**
 - Produces: Installable editable package `vision` (`pip install -e ./vision[dev]`).
 
-- [ ] **Step 1: Verify licences and checksums** — read actual `LICENSE` files and release cards for `opencv-python-headless`, `onnxruntime`, `numpy`, `pydantic`, `pytest`, standalone MIT ByteTrack, and Apache-2.0 `YOLOX-S`; compute SHA-256 for any downloaded `.onnx` file; record entries as `Approved` in `LICENSES.md`. Confirm `ultralytics` is NOT listed anywhere.
-- [ ] **Step 2: Create `.gitignore`** covering `.env`, `antigravity-skills/`, `*.mp4`, `*.mkv`, `*.avi`, `local_clips/`, `*.db`, `*.sqlite*`, `*.onnx` (or model cache dir), `__pycache__/`, `.pytest_cache/`, `node_modules/`.
-- [ ] **Step 3: Create `vision/pyproject.toml`** pinning Python `>=3.11`, minimal deps above, optional `[gpu]` extra for `onnxruntime-gpu`, and `[dev]` extra for `pytest`.
-- [ ] **Step 4: Install & verify licence hygiene** — Run `pip install -e ./vision[dev]` and `pip list` (confirm `ultralytics` absent).
-- [ ] **Step 5: Commit** — `git add .gitignore LICENSES.md vision/pyproject.toml vision/src/vision/__init__.py && git commit -m "chore(vision): scaffold M0 package and verify licences"`
+- [x] **Step 1: Verify licences and checksums** — verified `Apache-2.0` (`YOLOX` release `0.1.1rc0`, SHA-256 `C5C2D13E59AE883E6AF3B45DAEA64AF4833A4951C92D116EC270D9DDBE998063`), `MIT` (`ByteTrack`), and all `.venv` wheel licences in `LICENSES.md`. `ultralytics` absent.
+- [x] **Step 2: Create `.gitignore`** covering `.env`, `antigravity-skills/`, `*.mp4`, `*.mkv`, `*.avi`, `local_clips/`, `*.db`, `*.sqlite*`, `*.onnx`, `models/`, `__pycache__/`, `.pytest_cache/`, `node_modules/`.
+- [x] **Step 3: Create `vision/pyproject.toml`** pinning Python `>=3.11`, minimal deps above, optional `[gpu]` extra for `onnxruntime-gpu`, and `[dev]` extra for `pytest`.
+- [x] **Step 4: Install & verify licence hygiene** — installed 19 packages via `uv pip install` into `.venv`; verified `ULTRALYTICS_PRESENT: False`.
+- [x] **Step 5: Commit** — committed on `milestone/m0-vision-spike`.
 
 ### Task 2: DTOs, Protocols & Fake Test Doubles
 **Files:**

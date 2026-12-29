@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "shelfsense-vision"
+version = "0.1.0"
+description = "ShelfSense local-only retail CCTV & shelf analytics vision worker"
+requires-python = ">=3.11"
+dependencies = [
+    "opencv-python-headless>=4.10.0",
+    "onnxruntime>=1.20.0",
+    "numpy>=2.0.0",
+    "scipy>=1.14.0",
+    "pydantic>=2.9.0",
+    "psutil>=6.0.0",
+]
+
+[project.optional-dependencies]
+gpu = [
+    "onnxruntime-gpu>=1.20.0",
+]
+dev = [
+    "pytest>=8.0.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
