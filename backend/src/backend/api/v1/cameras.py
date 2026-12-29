@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+from pathlib import Path
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi.responses import FileResponse
 import cv2
 import numpy as np
 from sqlalchemy import select
@@ -10,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from backend.auth.dependencies import get_current_user, require_ingest_key, require_role
 from backend.config import get_settings
-from backend.db.models import Camera, Store, User, Zone
+from backend.db.models import Camera, ShelfReference, Store, User, Zone
 from backend.db.session import get_db
 from backend.schemas.setup import CameraCreate, CameraOut, CameraUpdate, SnapshotOut
 from backend.services.media import (
@@ -169,6 +171,17 @@ def get_worker_camera_config(
     zones = db.execute(
         select(Zone).where(Zone.camera_id == cam.id, Zone.store_id == cam.store_id, Zone.is_active.is_(True))
     ).scalars().all()
+    zone_ids = [z.id for z in zones]
+    active_refs = (
+        db.execute(
+            select(ShelfReference).where(
+                ShelfReference.zone_id.in_(zone_ids),
+                ShelfReference.is_active.is_(True),
+            )
+        ).scalars().all()
+        if zone_ids
+        else []
+    )
     return {
         "camera": {
             "id": str(cam.id),
@@ -196,4 +209,35 @@ def get_worker_camera_config(
             }
             for z in zones
         ],
+        "shelf_references": [
+            {
+                "zone_id": str(ref.zone_id),
+                "reference_id": str(ref.id),
+                "reference_type": ref.reference_type,
+                "checksum_sha256": ref.checksum_sha256,
+                "download_url": f"/api/v1/cameras/{cam.id}/references/{ref.id}/image",
+            }
+            for ref in active_refs
+        ],
     }
+
+
+@router.get("/{camera_id}/references/{reference_id}/image")
+def download_worker_reference_image(
+    camera_id: UUID,
+    reference_id: UUID,
+    _: None = Depends(require_ingest_key),
+    db: Session = Depends(get_db),
+) -> FileResponse:
+    """Worker-only endpoint to download a person-blurred active shelf reference PNG."""
+    ref = db.execute(
+        select(ShelfReference)
+        .join(Zone, Zone.id == ShelfReference.zone_id)
+        .where(ShelfReference.id == reference_id, Zone.camera_id == camera_id)
+    ).scalar_one_or_none()
+    if ref is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Reference not found")
+    path = Path(ref.image_path)
+    if not path.is_file():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Reference image file missing")
+    return FileResponse(path, media_type="image/png")

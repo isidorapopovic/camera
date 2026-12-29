@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Protocol
+from typing import Literal, Protocol
 from uuid import UUID
 
 import cv2
@@ -12,6 +13,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 _SAFE_FILENAME_RE = re.compile(r"^[a-zA-Z0-9._-]+$")
+ALLOWED_MEDIA_BUCKETS = frozenset({"snapshots", "references", "alerts"})
 
 
 class _BBoxLike(Protocol):
@@ -66,12 +68,11 @@ def default_blur_persons(
 def generate_synthetic_demo_frame(camera_name: str, width: int = 960, height: int = 540) -> NDArray[np.uint8]:
     """Clearly watermarked synthetic store layout frame for Demo Mode cameras without video files."""
     img = np.full((height, width, 3), 232, dtype=np.uint8)
-    # Subtle floor grid
     for x in range(0, width, 60):
         cv2.line(img, (x, 0), (x, height), (214, 219, 224), 1)
     for y in range(0, height, 60):
         cv2.line(img, (0, y), (width, y), (214, 219, 224), 1)
-    # Store fixtures (aisles / shelves)
+
     cv2.rectangle(img, (90, 120), (350, 290), (195, 206, 214), -1)
     cv2.rectangle(img, (90, 120), (350, 290), (96, 114, 128), 2)
     cv2.putText(img, "SHELF BAY A (DEMO)", (115, 212), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (40, 56, 68), 2)
@@ -84,12 +85,10 @@ def generate_synthetic_demo_frame(camera_name: str, width: int = 960, height: in
     cv2.rectangle(img, (730, 120), (890, 290), (96, 114, 128), 2)
     cv2.putText(img, "BAY C", (778, 212), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (40, 56, 68), 2)
 
-    # Entrance band
     cv2.rectangle(img, (180, 420), (780, 495), (206, 227, 222), -1)
     cv2.rectangle(img, (180, 420), (780, 495), (14, 107, 94), 2)
     cv2.putText(img, "ENTRANCE CORRIDOR (SYNTHETIC)", (305, 464), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (14, 107, 94), 2)
 
-    # Watermark banner
     cv2.rectangle(img, (0, 0), (width, 46), (205, 243, 255), -1)
     cv2.putText(
         img,
@@ -103,16 +102,47 @@ def generate_synthetic_demo_frame(camera_name: str, width: int = 960, height: in
     return img
 
 
-def capture_and_save_blurred_snapshot(
+def generate_synthetic_shelf_reference_frame(
+    camera_name: str,
+    reference_type: Literal["full", "empty"],
+    width: int = 960,
+    height: int = 540,
+) -> NDArray[np.uint8]:
+    """Visibly distinct watermarked demo shelf frame for full vs. empty reference captures."""
+    img = generate_synthetic_demo_frame(f"{camera_name} [{reference_type.upper()} REF]", width=width, height=height)
+    # Draw crisp corner markers to provide static background features for ORB alignment
+    for x in range(20, width - 20, 80):
+        cv2.rectangle(img, (x, 70), (x + 14, 84), (70, 86, 100), -1)
+        cv2.rectangle(img, (x, height - 30), (x + 14, height - 16), (70, 86, 100), -1)
+    if reference_type == "full":
+        for bx in (110, 430):
+            for col in range(5):
+                x1 = bx + col * 42
+                cv2.rectangle(img, (x1, 145), (x1 + 32, 265), (34, 139, 94), -1)
+                cv2.rectangle(img, (x1, 145), (x1 + 32, 265), (18, 80, 54), 2)
+    else:
+        for bx in (110, 430):
+            cv2.rectangle(img, (bx, 145), (bx + 210, 265), (235, 238, 240), -1)
+            cv2.putText(img, "EMPTY SHELF", (bx + 42, 210), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (140, 40, 40), 2)
+    return img
+
+
+def save_blurred_media(
     *,
     media_root: str | Path,
+    bucket: str,
     store_id: UUID,
-    camera_id: UUID,
+    filename: str,
     image_bgr: NDArray[np.uint8],
     detector: object | None = None,
     is_synthetic_frame: bool = False,
 ) -> dict:
-    """Detect persons, MANDATORILY blur before disk write, and persist atomically."""
+    """Detect persons, MANDATORILY blur before disk write, compute SHA-256, and save atomically."""
+    if bucket not in ALLOWED_MEDIA_BUCKETS:
+        raise ValueError(f"Unsupported media bucket: {bucket}")
+    if not _SAFE_FILENAME_RE.match(filename) or ".." in filename or "/" in filename or "\\" in filename:
+        raise ValueError("Invalid media filename")
+
     person_boxes: list[_BBoxLike] = []
     if detector is not None and hasattr(detector, "detect"):
         try:
@@ -133,24 +163,26 @@ def capture_and_save_blurred_snapshot(
             person_boxes = []
 
     blurred = default_blur_persons(image_bgr, person_boxes)
+    ok, encoded = cv2.imencode(".png", blurred)
+    if not ok:
+        raise RuntimeError("Failed to encode blurred PNG media")
+    raw_png = encoded.tobytes()
+    checksum = hashlib.sha256(raw_png).hexdigest()
 
     now = datetime.now(tz=timezone.utc)
-    ts_slug = now.strftime("%Y%m%dT%H%M%SZ")
-    filename = f"{camera_id}_{ts_slug}.png"
-    store_dir = Path(media_root) / "snapshots" / str(store_id)
+    store_dir = Path(media_root) / bucket / str(store_id)
     store_dir.mkdir(parents=True, exist_ok=True)
 
     target = store_dir / filename
     tmp_path = store_dir / f".{filename}.tmp"
-    ok, encoded = cv2.imencode(".png", blurred)
-    if not ok:
-        raise RuntimeError("Failed to encode blurred PNG snapshot")
-    tmp_path.write_bytes(encoded.tobytes())
+    tmp_path.write_bytes(raw_png)
     os.replace(tmp_path, target)
 
     return {
-        "snapshot_url": f"/api/v1/media/snapshots/{filename}",
+        "url": f"/api/v1/media/{bucket}/{filename}",
+        "snapshot_url": f"/api/v1/media/{bucket}/{filename}",
         "file_path": str(target),
+        "checksum_sha256": checksum,
         "width": int(blurred.shape[1]),
         "height": int(blurred.shape[0]),
         "blurred_person_count": len(person_boxes),
@@ -159,15 +191,48 @@ def capture_and_save_blurred_snapshot(
     }
 
 
-def resolve_store_snapshot_path(media_root: str | Path, store_id: UUID, filename: str) -> Path:
-    """Resolve snapshot strictly inside the caller's store directory (blocks traversal & cross-store reads)."""
+def capture_and_save_blurred_snapshot(
+    *,
+    media_root: str | Path,
+    store_id: UUID,
+    camera_id: UUID,
+    image_bgr: NDArray[np.uint8],
+    detector: object | None = None,
+    is_synthetic_frame: bool = False,
+) -> dict:
+    ts_slug = datetime.now(tz=timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    filename = f"{camera_id}_{ts_slug}.png"
+    return save_blurred_media(
+        media_root=media_root,
+        bucket="snapshots",
+        store_id=store_id,
+        filename=filename,
+        image_bgr=image_bgr,
+        detector=detector,
+        is_synthetic_frame=is_synthetic_frame,
+    )
+
+
+def resolve_store_media_path(
+    media_root: str | Path,
+    bucket: str,
+    store_id: UUID,
+    filename: str,
+) -> Path:
+    """Resolve media file strictly inside the caller's store bucket (blocks traversal & cross-store reads)."""
+    if bucket not in ALLOWED_MEDIA_BUCKETS:
+        raise ValueError("Invalid media bucket")
     if not _SAFE_FILENAME_RE.match(filename) or ".." in filename or "/" in filename or "\\" in filename:
-        raise ValueError("Invalid snapshot filename")
-    store_dir = (Path(media_root) / "snapshots" / str(store_id)).resolve()
+        raise ValueError("Invalid media filename")
+    store_dir = (Path(media_root) / bucket / str(store_id)).resolve()
     candidate = (store_dir / filename).resolve()
     if not candidate.is_relative_to(store_dir) or not candidate.is_file():
-        raise FileNotFoundError("Snapshot not found")
+        raise FileNotFoundError("Media file not found")
     return candidate
+
+
+def resolve_store_snapshot_path(media_root: str | Path, store_id: UUID, filename: str) -> Path:
+    return resolve_store_media_path(media_root, "snapshots", store_id, filename)
 
 
 def read_video_first_frame(video_path: str | Path) -> NDArray[np.uint8]:

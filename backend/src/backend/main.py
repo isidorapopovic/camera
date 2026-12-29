@@ -5,7 +5,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from backend.api.v1 import auth, cameras, health, ingest, media, products, stores, zones
+from backend.api.v1 import alerts, auth, cameras, health, ingest, media, products, shelf_references, stores, zones
 from backend.config import get_settings
 from backend.logging import configure_logging, redact_secrets
 
@@ -47,8 +47,10 @@ def create_app() -> FastAPI:
     app.include_router(stores.router, prefix="/api/v1")
     app.include_router(cameras.router, prefix="/api/v1")
     app.include_router(zones.router, prefix="/api/v1")
+    app.include_router(shelf_references.router, prefix="/api/v1")
     app.include_router(products.router, prefix="/api/v1")
     app.include_router(media.router, prefix="/api/v1")
+    app.include_router(alerts.router, prefix="/api/v1")
     app.include_router(ingest.router, prefix="/api/v1")
 
     return app

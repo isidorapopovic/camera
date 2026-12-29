@@ -179,6 +179,23 @@ class ShelfReference(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")
 
 
+class ShelfHysteresisState(Base):
+    __tablename__ = "shelf_hysteresis_state"
+
+    zone_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("zone.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    pending_alert_type: Mapped[str | None] = mapped_column(Text, nullable=True)
+    open_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    close_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    occlusion_started_at_utc: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cooldown_until_utc: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cooldown_alert_type: Mapped[str | None] = mapped_column(Text, nullable=True)
+    updated_at_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now, server_default=text("now()"))
+
+
 class VisitEvent(Base):
     __tablename__ = "visit_event"
     __table_args__ = (

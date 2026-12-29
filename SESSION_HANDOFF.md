@@ -1,52 +1,47 @@
-# ShelfSense — Session Handoff (Milestone 3 Complete — Awaiting Approval Before M4)
+# ShelfSense — Session Handoff (Milestone 4 Complete — Awaiting Approval Before M5)
 
-> **Status:** **M0 (`220f300`), M1 (`6796004`), and M2 (`9e5609a`) are approved & merged into `main`. Milestone 3 (`M3-counting-and-dwell.md`) is COMPLETE on branch `milestone/m3-counting-and-dwell`**, paused at the **M3 Stop Gate** awaiting explicit human approval before starting **Milestone 4**.
+> **Status:** **M0 (`220f300`), M1 (`6796004`), M2 (`9e5609a`), and M3 (`f6b744f`) are approved & merged into `main`. Milestone 4 (`M4-shelf-and-alerts.md`) is COMPLETE on branch `milestone/m4-shelf-and-alerts`**, paused at the **M4 Stop Gate** awaiting explicit human approval before starting **Milestone 5**.
 
 ---
 
 ## 1. Current State Snapshot
 
 - **Git:**
-  - `main`: includes merged M0 (`220f300`), M1 (`6796004`), and M2 (`9e5609a`).
-  - Active branch: **`milestone/m3-counting-and-dwell`**.
-- **Completed in M3:**
-  - **Logging fix (`3f3f62e`):** Preserved `uvicorn.access` 5-tuple `record.args` in `SecretRedactingFilter` (redacting string elements in place), eliminating the M2 `ValueError: not enough values to unpack` log noise. Added `local_buffer/` to `.gitignore`.
-  - **Durable SQLite WAL `EventBuffer` + `EventShipper` (`f53ea83`):** `vision/src/vision/buffer/sqlite_buffer.py` (`PRAGMA journal_mode=WAL; synchronous=FULL; busy_timeout=5000`, `RLock`, bounded `max_rows`, idempotent `event_id` enqueue) and `shipper.py` (exponential backoff `1s -> 30s`, acks `accepted + duplicates`, keeps `rejected` with higher `retry_count` so new events are never head-of-line blocked).
-  - **Vision Worker Analytics Wiring (`193d9a9`):** Wired `LineCrosser` + `DwellTracker` (`stitch_window_sec=2.5`, `stitch_radius_norm=0.06`, configurable `dwell_stop_sec`/`dwell_engaged_sec`, `max_dwell_sec=1800.0` anomaly cap) + clean EOF / `SIGTERM` / `SIGINT` open-dwell flush + resilient heartbeat handling into `vision/src/vision/worker.py`; added `buffer_data:/data/buffer` volume & `VISION_BUFFER_PATH` in `deploy/docker-compose.yml`.
-  - **Idempotent Event Ingestion (`d60e424`):** `POST /api/v1/ingest/events` protected strictly by `INGEST_API_KEY`, per-event Pydantic validation + savepoints, `schema_version == 1`, camera/store/zone checks, and PostgreSQL `INSERT ... ON CONFLICT (event_id) DO NOTHING RETURNING id`.
-  - **Incremental Hourly Rollups & Unknown Tracking (`061acac`):** `backend/src/backend/services/aggregates.py` updates `hourly_store_metric` and `hourly_zone_metric` **only** for newly inserted rows using UTC hour buckets; `/ingest/heartbeat` records `valid_camera_minutes` vs. `unknown_minutes` (never zero visits for offline cameras) and syncs `camera_offline`/`camera_degraded` alerts (+ `mark_stale_cameras_offline` sweep helper).
-  - **Outage & Replay Integration Test (`8b21af2`):** `tests/integration/test_m3_offline_recovery.py` proves 10 visits + 5 stitched dwells survive a `503` outage + DB reopen in SQLite WAL, drain cleanly on recovery, and replay identically with zero double-counting.
-- **No new dependencies added:** Uses Python stdlib `sqlite3` plus already-audited `LICENSES.md` packages. Zero LGPL/GPL/AGPL/`psycopg`/`ultralytics`.
+  - `main`: includes merged M0–M3 (`f6b744f`).
+  - Active branch: **`milestone/m4-shelf-and-alerts`**.
+- **Completed in M4:**
+  - **Blurred Shelf References & Migration (`284fab8`):** Added `ShelfHysteresisState` + guarded Alembic `0002_shelf_hysteresis_state.py`, generalized `media.py` / `GET /api/v1/media/{bucket}/{filename}` across `snapshots|references|alerts` (mandatory `PersonBlurFilter` + SHA-256 + synthetic demo `full`/`empty` frames), `GET/POST /api/v1/zones/{id}/references` (owner write / staff read), and active `shelf_references` metadata + worker image download endpoint on `/api/v1/cameras/{id}/config`.
+  - **Vision Worker Shelf Scheduler (`ca26f11`):** Added `ShelfReferenceMeta` + SHA-256-verified `fetch_shelf_references()` in `config_client.py` and periodic `shelf_check_interval_sec` evaluation loop in `worker.py` (mandatory `PrivacyFilter.blur_persons` on optional alert snapshots when `save_blurred_alert_snapshots` is enabled).
+  - **Hysteresis Engine & Alert Lifecycle API (`d9442a2`):** Added `apply_shelf_observation_to_hourly`, DB-locked `SELECT ... FOR UPDATE` hysteresis in `services/alerts.py` (`N_OPEN=3`, `M_CLOSE=2`, short occlusion freeze, `>600s` reset + `camera_degraded`, in-place `LOW -> EMPTY` escalation, `7200s` same-or-lower `false_alarm` cooldown allowing `shelf_empty` escalation, `list_shelves_status` unknown-never-zero), wired `shelf_observation` into `services/ingest.py`, and mounted `GET /api/v1/alerts`, `GET /api/v1/alerts/shelves`, and `PATCH /api/v1/alerts/{id}`.
+  - **Store-Scoped SSE Hub (`ccb7580`):** Added thread-safe `AlertSseHub` (`loop.call_soon_threadsafe`, bounded drop-oldest queues) and authenticated `GET /api/v1/alerts/stream` (15s keepalive, cleanup on disconnect).
+  - **React `Shelves and alerts` Page (`3ac3173`):** Built `useAlertStream.ts`, `ShelfReferenceCapture.tsx`, and `ShelvesAlertsPage.tsx` (hatched slate `Unknown` badge with explicit reason, live SSE alert feed, blurred crop modal, 1-click **Acknowledge** / **Resolve** / **False alarm** for `owner` and `staff`, owner-only **References** button).
+- **No new dependencies added:** Zero LGPL/GPL/AGPL/`psycopg`/`ultralytics`.
 
 ---
 
 ## 2. Fresh Verification Evidence (2026-12-29)
 
-- **`vision/tests`:** `52 passed in 8.45s`
-- **`backend/tests` + `test_m2_zone_worker.py` + `test_m3_offline_recovery.py`:** `38 passed, 8 warnings in 66.93s`
-- **`frontend` tests & build:** `7 passed` (`4.81s`); `vite build` → `dist/assets/index-BTdxiTV1.js 245.15 kB` (`1.10s`)
-- **`vision.eval --help`:** exit `0`
-- **Live Docker stack (`deploy-postgres-1`, `deploy-backend-1` rebuilt, `deploy-frontend-1`):**
-  - `VISION_PROFILE_EXIT=0`
-  - `HEALTH: 200 {'status': 'ok', 'db_ok': True, 'version': '0.1.0'}`
-  - `WRONG_KEY: 401`
-  - `INGEST_1: 200 {'accepted': ['de5a5449-8fa7-4a83-8ac6-d774fa4bdd64'], 'duplicates': [], 'rejected': []}`
-  - `INGEST_2_REPLAY: 200 {'accepted': [], 'duplicates': ['de5a5449-8fa7-4a83-8ac6-d774fa4bdd64'], 'rejected': []}`
-  - `PROBE_CLEANUP_DELETED: 1` (cleaned up synthetic probe row & decremented probe counter)
-  - Backend logs show clean `uvicorn.access` lines with zero `ValueError` tracebacks and zero leaked secrets.
+- **`vision/tests`:** `56 passed in 7.40s`
+- **`backend/tests` + `test_m2_zone_worker.py` + `test_m3_offline_recovery.py`:** `53 passed, 10 warnings in 74.24s`
+- **`frontend` tests & build:** `11 passed` (`3.95s`); `vite build` → `dist/assets/index-pqSnzCmG.js 255.64 kB` (`734ms`)
+- **Docker Compose (`deploy-postgres-1`, `deploy-backend-1`, `deploy-frontend-1` rebuilt & running):**
+  - Alembic migration applied: `0001_initial_schema -> 0002_shelf_hysteresis_state`
+  - Live Vite proxy SSE probe (`http://localhost:5173`): `REF_FULL: 201`, `REF_EMPTY: 201`, `SSE_CONNECTED_VIA_VITE=True`, received live `alert_updated` (`shelf_empty` `open` → `auto_resolved`), cleaned up probe rows cleanly.
 
 ---
 
 ## 3. Running Stack & Verified Commands
 
-- **UI:** `http://localhost:5173` (Demo `owner`: `owner@demo.shelfsense.local`, Demo `staff`: `staff@demo.shelfsense.local`, passwords in local gitignored `.env`).
+- **UI:** `http://localhost:5173` → **Shelves and alerts** and **Cameras and setup** tabs are live!
+- **Demo Owner:** `owner@demo.shelfsense.local` / `DEMO_SEED_OWNER_PASSWORD` (`.env`)
+- **Demo Staff:** `staff@demo.shelfsense.local` / `DEMO_SEED_STAFF_PASSWORD` (`.env`)
 
 ```powershell
-# Start stack (optional vision worker profile)
+# Start / migrate stack
 docker compose -f deploy/docker-compose.yml --env-file .env up -d --build
-docker compose -f deploy/docker-compose.yml --env-file .env --profile vision config --quiet
+docker compose -f deploy/docker-compose.yml --env-file .env exec -T backend alembic upgrade head
 
-# Run vision worker locally with durable SQLite WAL buffer
+# Run vision worker locally (includes counting, dwell, SQLite WAL buffer, and shelf checks)
 $env:INGEST_API_KEY=(Get-Content .env | Select-String '^INGEST_API_KEY=').ToString().Split('=',2)[1]
 .\.venv\Scripts\python.exe -m vision.worker --camera-id <UUID> --api-url http://127.0.0.1:8000 --model-path models/yolox_tiny.onnx --buffer-db local_buffer/events.db --intra-op-threads 4
 
@@ -61,22 +56,24 @@ npm --prefix frontend run build
 
 ## 4. Known Stubs, Limitations & Unbuilt Milestones
 
-- **Real-store accuracy:** `UNMEASURED — pending consented local retail footage` (synthetic/scripted clips verify math and durability only).
-- **Snapshot detector stub (from M2):** `backend/src/backend/api/v1/cameras.py::_get_snapshot_detector()` returns `None` by default until wired to a lazy-loaded ONNX detector for real footage.
-- **Unbuilt milestones:** Shelf monitoring & hysteresis + SSE live alerts (**M4**), Sales CSV import & full dashboard trend charts (**M5**), explainable promotion rules (**M6**), live RTSP exponential backoff, 30-day retention purge job, ONNX Runtime benchmark & Caddy TLS / pilot checklist (**M7**).
+- **Shelf v1 caveats:** Reference comparison (`ref_cmp_v1`) is sensitive to extreme lighting shifts and camera movement (returns `Unknown` when misaligned or poorly lit; refresh references after fixture changes).
+- **Real-store accuracy:** `UNMEASURED — pending consented local retail footage` (empty-shelf recall >= 90%, alert precision >= 80%, and visitor error < 10% remain targets to measure).
+- **Detector hooks (from M2/M4):** `_get_snapshot_detector()` (`cameras.py`) and `_get_reference_detector()` (`shelf_references.py`) default to `None` until wired to lazy ONNX loading for real footage (both unit-tested with stub detectors).
+- **Unbuilt milestones:** Sales CSV import & full dashboard pages (`Overview`, `Zones` + heatmap, `Sales`, `Settings`, CSV export) (**M5**), explainable promotion rules (**M6**), live RTSP reconnect, 30-day retention purge, ONNX Runtime benchmark & Caddy TLS / pilot checklist (**M7**).
 
 ---
 
-## 5. Exact Prompt to Start Milestone 4 Cleanly (After Approving M3)
+## 5. Exact Prompt to Start Milestone 5 Cleanly (After Approving M4)
 
 ```text
-M3 approved. Merge `milestone/m3-counting-and-dwell` cleanly (`--no-ff`) into `main`, branch `milestone/m4-shelf-and-alerts`, and execute **Milestone 4 (`specs/tasks/M4-shelf-and-alerts.md`)** using `finishing-a-development-branch`, `executing-plans`, `test-driven-development`, `frontend-design`, and `verification-before-completion`.
+M4 approved. Merge `milestone/m4-shelf-and-alerts` cleanly (`--no-ff`) into `main`, branch `milestone/m5-sales-and-dash`, and execute **Milestone 5 (`specs/tasks/M5-sales-and-dash.md`)** using `finishing-a-development-branch`, `executing-plans`, `test-driven-development`, `frontend-design`, and `verification-before-completion`.
 
-Read `SESSION_HANDOFF.md`, `AGENTS.md`, `LICENSES.md`, `specs/02-domain-and-schema.md`, `specs/03-vision-interfaces.md`, `specs/04-analytics-and-promos.md`, and `specs/tasks/M4-shelf-and-alerts.md`.
+Read `SESSION_HANDOFF.md`, `AGENTS.md`, `LICENSES.md`, `specs/02-domain-and-schema.md`, `specs/04-analytics-and-promos.md`, and `specs/tasks/M5-sales-and-dash.md`.
 
 Key locked notes:
-- Long occlusion (`> 600s`): transition to `UNKNOWN`, reset pending open/close hysteresis counters, emit `camera_degraded`.
-- False-alarm cooldown (`7200s`): suppress same-or-lower severity (`shelf_low` suppresses `shelf_low` while allowing `shelf_empty` escalation).
-- Optional alert snapshots ON by default ONLY after mandatory `PersonBlurFilter.blur_persons`, configurable OFF per store.
-- Follow strict RED -> GREEN TDD, run full suites + live Docker SSE/alert probe, update `M4-shelf-and-alerts.md` and `SESSION_HANDOFF.md`, and HARD STOP at the M4 Stop Gate for approval.
+- Multi-zone SKU sales attributed to `zone_product.is_primary = TRUE` + shared-SKU badge on secondary zones; store totals sum `sales_line` directly.
+- Sales CSV returns: accept negative `quantity` rows; keep atomic rollback on malformed rows + `?dry_run=true`.
+- Mandatory disclaimer on zone-level attention vs. units sold ("directional comparison only, not an individual conversion rate").
+- Check licences in `LICENSES.md` before installing any charting library.
+- Follow strict RED -> GREEN TDD, run full suites + Docker verification, update `M5-sales-and-dash.md` and `SESSION_HANDOFF.md`, and HARD STOP at the M5 Stop Gate.
 ```

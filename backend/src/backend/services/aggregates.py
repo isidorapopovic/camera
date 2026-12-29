@@ -88,6 +88,46 @@ def apply_dwell_to_hourly(
     db.execute(stmt)
 
 
+def apply_shelf_observation_to_hourly(
+    db: Session,
+    *,
+    store_id: UUID,
+    zone_id: UUID,
+    observed_at_utc: datetime,
+    state: str,
+    is_demo: bool = False,
+) -> None:
+    bucket = truncate_to_utc_hour(observed_at_utc)
+    full_inc = 1 if state == "full" else 0
+    low_inc = 1 if state == "low" else 0
+    empty_inc = 1 if state == "empty" else 0
+    unknown_inc = 1 if state == "unknown" else 0
+    now = datetime.now(tz=timezone.utc)
+
+    stmt = pg_insert(HourlyZoneMetric).values(
+        store_id=store_id,
+        zone_id=zone_id,
+        bucket_start_utc=bucket,
+        shelf_checks_full=full_inc,
+        shelf_checks_low=low_inc,
+        shelf_checks_empty=empty_inc,
+        shelf_checks_unknown=unknown_inc,
+        is_demo=is_demo,
+        updated_at_utc=now,
+    )
+    stmt = stmt.on_conflict_do_update(
+        constraint="uq_hourly_zone_bucket",
+        set_={
+            "shelf_checks_full": HourlyZoneMetric.shelf_checks_full + full_inc,
+            "shelf_checks_low": HourlyZoneMetric.shelf_checks_low + low_inc,
+            "shelf_checks_empty": HourlyZoneMetric.shelf_checks_empty + empty_inc,
+            "shelf_checks_unknown": HourlyZoneMetric.shelf_checks_unknown + unknown_inc,
+            "updated_at_utc": now,
+        },
+    )
+    db.execute(stmt)
+
+
 def record_camera_minute(
     db: Session,
     *,
