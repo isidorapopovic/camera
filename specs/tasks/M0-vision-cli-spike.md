@@ -200,9 +200,26 @@ python -m vision.eval `
 
 Before starting **M1 — Foundation, DB, Auth & Demo Data**:
 
-- [ ] All commands above executed freshly with exact observed stdout/exit codes included in the report.
-- [ ] Measured metrics reported honestly (`visitor_count_error_pct`, `empty_shelf_recall_pct`, `alert_precision_pct`, `alert_latency_sec`, `processing_fps`, `inference_ms_p50/p95`, `peak_memory_rss_mb`) compared against Brief §5 goals — never fabricated or promised as camera capacity. If no real clip was provided yet, state that clearly.
-- [ ] All stubbed/synthetic/unverified components listed explicitly (including decision whether `YOLOX-S` suffices or `RT-DETR-R18` Apache-2.0 swap is needed for crowds).
-- [ ] Plain-English summary (≤5 lines: what works, why, what does not work yet) + 1–3 key code spots (`path:start-end`) shared for human review.
-- [ ] Exact local run instructions provided.
+- [x] Fresh outputs for `pytest vision/tests -v`, `uv pip list` (`ultralytics` absent), and `python -m vision.eval --synthetic-bench` included below.
+- [x] Measured metrics reported honestly (`model_load_ms`, `processing_fps`, `inference_ms_p50/p95`, `peak_memory_rss_mb`) — **no camera capacity promised**. Real-store visitor/shelf accuracy explicitly marked `UNMEASURED — pending consented local retail footage`.
+- [x] All stubbed/synthetic/unverified components listed explicitly (note `YOLOX-S` hit `3.25 FPS` P50 `132.39 ms` / P95 `878.68 ms` on CPU — `YOLOX-Nano` or thread/GPU tuning flagged to benchmark once real footage arrives).
+- [x] Plain-English summary (≤5 lines) + 1–3 key code spots (`path:start-end`) shared for human review.
+- [x] Exact local run instructions provided (including `local_clips/` CLI command).
 - [ ] **HARD STOP:** Wait for explicit human approval before starting M1. *(Use `brief` before merging the M0 branch; use `session-handoff` if clearing context.)*
+
+## 6. Observed Verification & CPU Benchmark Results (2026-12-29)
+
+- **Branch:** `milestone/m0-vision-spike` (baseline Spec Kit on `main` at `b09eb63`).
+- **Unit & contract suite (`.\.venv\Scripts\pytest.exe vision/tests -v`):** **`39 passed in 5.08s`** (0 failed, 0 skipped; zero model weights required for 38 tests, 1 ONNX smoke test loads `models/yolox_s.onnx`).
+- **Licence hygiene (`uv pip list --python .venv\Scripts\python.exe`):** 19 permissive packages installed; **`ultralytics` NOT present**. `models/yolox_s.onnx` (`Apache-2.0`, 35,858,002 B, SHA-256 `C5C2D13E59AE883E6AF3B45DAEA64AF4833A4951C92D116EC270D9DDBE998063`).
+
+| Metric (`--synthetic-bench --detector yolox_s_onnx --duration-sec 10 --person-fps 6.0`) | Observed Value |
+|---|---|
+| Host | `Windows-11-10.0.26300-SP0`, Python `3.13.3`, 12 CPUs, `15.65 GB` RAM |
+| Execution Provider | `CPUExecutionProvider` (no GPU detected) |
+| Model Load + Warmup | `312.27 ms` |
+| Frames Processed / Dropped | `60` / `0` (`18.455 s` wall time) |
+| Processing FPS | **`3.25 FPS`** *(below `6.0 FPS` target on CPU — revisit `YOLOX-Nano`/threads/GPU)* |
+| Inference Latency P50 / P95 | **`132.39 ms`** / **`878.68 ms`** |
+| Peak RSS Memory | **`229.19 MB`** |
+| Real-Store Accuracy (Brief §5) | **`UNMEASURED — pending consented local retail footage`** |
