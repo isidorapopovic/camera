@@ -26,6 +26,8 @@ class Settings(BaseSettings):
 
     ingest_api_key: str = ""
     media_root: str = "/data/media"
+    vision_model_path: str = ""
+    vision_intra_op_threads: int = 4
     log_level: str = "INFO"
     cors_origins: str = "http://localhost:5173"
 

@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useState } from "react";
-import { api, type StoreProfile } from "../api/client";
+import { api, type ShopperNoticeTemplate, type StoreProfile } from "../api/client";
 
 interface SettingsPageProps {
   role: "owner" | "staff";
@@ -15,6 +15,7 @@ export function SettingsPage({ role, onStoreUpdated }: SettingsPageProps) {
   const [saveAlertSnapshots, setSaveAlertSnapshots] = useState(true);
   const [closedDatesText, setClosedDatesText] = useState("");
   const [openHoursRaw, setOpenHoursRaw] = useState<Record<string, unknown>>({});
+  const [notice, setNotice] = useState<ShopperNoticeTemplate | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -39,6 +40,12 @@ export function SettingsPage({ role, onStoreUpdated }: SettingsPageProps) {
         setError("Could not load store settings.");
       } finally {
         setLoading(false);
+      }
+      try {
+        const tpl = await api.getShopperNotice();
+        setNotice(tpl);
+      } catch {
+        // Non-blocking: settings remain usable even if notice template endpoint fails.
       }
     })();
   }, []);
@@ -82,6 +89,21 @@ export function SettingsPage({ role, onStoreUpdated }: SettingsPageProps) {
     } finally {
       setSaving(false);
     }
+  }
+
+  function handleDownloadNotice() {
+    if (!notice) return;
+    const blob = new Blob([notice.notice_markdown], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "shopper-notice-template.md";
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function handlePrintNotice() {
+    window.print();
   }
 
   return (
@@ -194,6 +216,31 @@ export function SettingsPage({ role, onStoreUpdated }: SettingsPageProps) {
             <p className="muted-copy">Read-only view for staff role. Contact store owner to modify settings.</p>
           )}
         </form>
+      )}
+
+      {notice && (
+        <section className="panel-card notice-panel" aria-label="Shopper Privacy Notice Template">
+          <div className="notice-banner" role="alert">
+            {notice.banner}
+          </div>
+          <div className="section-header-row">
+            <div>
+              <h3>{notice.title}</h3>
+              <p className="muted-copy">
+                Adapt placeholders with qualified legal counsel before displaying signage in a real store.
+              </p>
+            </div>
+            <div className="notice-actions">
+              <button type="button" className="btn-secondary" onClick={handlePrintNotice}>
+                Print Notice
+              </button>
+              <button type="button" className="btn-primary-inline" onClick={handleDownloadNotice}>
+                Download .md
+              </button>
+            </div>
+          </div>
+          <pre className="notice-preview">{notice.notice_markdown}</pre>
+        </section>
       )}
     </div>
   );

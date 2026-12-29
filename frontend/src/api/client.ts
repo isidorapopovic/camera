@@ -260,6 +260,13 @@ export interface StoreSettings {
   is_demo: boolean;
 }
 
+export interface ShopperNoticeTemplate {
+  title: string;
+  banner: string;
+  legal_review_required: boolean;
+  notice_markdown: string;
+}
+
 export interface PromotionSuggestionItem {
   id: string;
   store_id: string;
@@ -458,6 +465,7 @@ export const api = {
   },
 
   getSettings: () => requestJson<StoreSettings>("/api/v1/settings"),
+  getShopperNotice: () => requestJson<ShopperNoticeTemplate>("/api/v1/settings/shopper-notice"),
   updateSettings: (payload: Partial<{
     name: string;
     timezone: string;

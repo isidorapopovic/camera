@@ -16,6 +16,7 @@ from backend.auth.security import hash_password
 from backend.config import get_settings
 from backend.db.models import Camera, ShelfHysteresisState, ShelfReference, Store, User, Zone
 from backend.main import create_app
+from backend.services.detector_loader import reset_detector_cache
 
 
 class _StubBox:
@@ -211,3 +212,140 @@ def test_staff_gets_403_uploading_reference(clean_db: Session, tmp_path: Path) -
         ).status_code
         == 403
     )
+
+
+def test_non_demo_reference_fails_closed_503_when_detector_missing(clean_db: Session, tmp_path: Path, monkeypatch) -> None:
+    missing_model = tmp_path / "missing_ref_model.onnx"
+    monkeypatch.setenv("MEDIA_ROOT", str(tmp_path))
+    monkeypatch.setenv("VISION_MODEL_PATH", str(missing_model))
+    get_settings.cache_clear()
+    reset_detector_cache()
+    try:
+        store = Store(
+            id=uuid4(),
+            name="Live Ref Store",
+            timezone="Europe/Belgrade",
+            open_hours_json={"mon": [["08:00", "20:00"]], "closed_dates": []},
+            is_demo=False,
+        )
+        clean_db.add(store)
+        clean_db.flush()
+        owner = User(
+            id=uuid4(),
+            store_id=store.id,
+            email="live-ref-fail@test.local",
+            password_hash=hash_password("OwnerPass!2026"),
+            role="owner",
+            is_active=True,
+        )
+        cam = Camera(
+            id=uuid4(),
+            store_id=store.id,
+            name="Live Shelf Cam",
+            source_type="file",
+            source_ref="live.mp4",
+            is_demo=False,
+        )
+        clean_db.add_all([owner, cam])
+        clean_db.flush()
+        shelf = Zone(
+            id=uuid4(),
+            store_id=store.id,
+            camera_id=cam.id,
+            name="Live Bay A",
+            zone_type="shelf",
+            polygon_norm=[[0.2, 0.2], [0.8, 0.2], [0.8, 0.8], [0.2, 0.8]],
+            is_demo=False,
+        )
+        clean_db.add(shelf)
+        clean_db.commit()
+
+        client = TestClient(create_app())
+        assert client.post("/api/v1/auth/login", json={"email": owner.email, "password": "OwnerPass!2026"}).status_code == 200
+        resp = client.post(
+            f"/api/v1/zones/{shelf.id}/references",
+            data={"reference_type": "full"},
+            files={"file": ("ref.png", _make_checkerboard_png(), "image/png")},
+        )
+        assert resp.status_code == 503
+        assert "VISION_MODEL_PATH" in resp.json()["detail"]
+        refs = clean_db.execute(select(ShelfReference).where(ShelfReference.zone_id == shelf.id)).scalars().all()
+        assert refs == []
+        assert list(tmp_path.rglob("*.png")) == []
+    finally:
+        reset_detector_cache()
+        get_settings.cache_clear()
+
+
+def test_non_demo_reference_loads_real_onnx_detector_and_runs_blur(clean_db: Session, tmp_path: Path, monkeypatch) -> None:
+    model_path = Path(__file__).resolve().parents[2] / "models" / "yolox_tiny.onnx"
+    assert model_path.is_file(), f"Expected local test model at {model_path}"
+    monkeypatch.setenv("MEDIA_ROOT", str(tmp_path))
+    monkeypatch.setenv("VISION_MODEL_PATH", str(model_path))
+    monkeypatch.setenv("VISION_INTRA_OP_THREADS", "4")
+    get_settings.cache_clear()
+    reset_detector_cache()
+
+    blur_calls: list[int] = []
+    import backend.services.media as media_mod
+
+    orig_blur = media_mod.default_blur_persons
+
+    def _spy_blur(img, boxes, *args, **kwargs):
+        blur_calls.append(len(boxes))
+        return orig_blur(img, boxes, *args, **kwargs)
+
+    monkeypatch.setattr(media_mod, "default_blur_persons", _spy_blur)
+    try:
+        store = Store(
+            id=uuid4(),
+            name="ONNX Ref Store",
+            timezone="Europe/Belgrade",
+            open_hours_json={"mon": [["08:00", "20:00"]], "closed_dates": []},
+            is_demo=False,
+        )
+        clean_db.add(store)
+        clean_db.flush()
+        owner = User(
+            id=uuid4(),
+            store_id=store.id,
+            email="onnx-ref@test.local",
+            password_hash=hash_password("OwnerPass!2026"),
+            role="owner",
+            is_active=True,
+        )
+        cam = Camera(
+            id=uuid4(),
+            store_id=store.id,
+            name="ONNX Shelf Cam",
+            source_type="file",
+            source_ref="live.mp4",
+            is_demo=False,
+        )
+        clean_db.add_all([owner, cam])
+        clean_db.flush()
+        shelf = Zone(
+            id=uuid4(),
+            store_id=store.id,
+            camera_id=cam.id,
+            name="ONNX Bay A",
+            zone_type="shelf",
+            polygon_norm=[[0.2, 0.2], [0.8, 0.2], [0.8, 0.8], [0.2, 0.8]],
+            is_demo=False,
+        )
+        clean_db.add(shelf)
+        clean_db.commit()
+
+        client = TestClient(create_app())
+        assert client.post("/api/v1/auth/login", json={"email": owner.email, "password": "OwnerPass!2026"}).status_code == 200
+        resp = client.post(
+            f"/api/v1/zones/{shelf.id}/references",
+            data={"reference_type": "full"},
+            files={"file": ("ref.png", _make_checkerboard_png(), "image/png")},
+        )
+        assert resp.status_code == 201
+        assert len(blur_calls) == 1
+        assert resp.json()["is_synthetic_frame"] is False
+    finally:
+        reset_detector_cache()
+        get_settings.cache_clear()

@@ -12,6 +12,8 @@ import cv2
 import numpy as np
 from numpy.typing import NDArray
 
+from backend.services.detector_loader import PersonDetectorUnavailableError
+
 _SAFE_FILENAME_RE = re.compile(r"^[a-zA-Z0-9._-]+$")
 ALLOWED_MEDIA_BUCKETS = frozenset({"snapshots", "references", "alerts"})
 
@@ -136,12 +138,22 @@ def save_blurred_media(
     image_bgr: NDArray[np.uint8],
     detector: object | None = None,
     is_synthetic_frame: bool = False,
+    require_detector: bool = False,
 ) -> dict:
-    """Detect persons, MANDATORILY blur before disk write, compute SHA-256, and save atomically."""
+    """Detect persons, MANDATORILY blur before disk write, compute SHA-256, and save atomically.
+
+    When require_detector=True (all non-demo frames), fails closed by raising
+    PersonDetectorUnavailableError if the detector is missing or detection raises.
+    """
     if bucket not in ALLOWED_MEDIA_BUCKETS:
         raise ValueError(f"Unsupported media bucket: {bucket}")
     if not _SAFE_FILENAME_RE.match(filename) or ".." in filename or "/" in filename or "\\" in filename:
         raise ValueError("Invalid media filename")
+
+    if require_detector and (detector is None or not hasattr(detector, "detect")):
+        raise PersonDetectorUnavailableError(
+            "Person blur detector unavailable: configure valid ONNX weights via VISION_MODEL_PATH."
+        )
 
     person_boxes: list[_BBoxLike] = []
     if detector is not None and hasattr(detector, "detect"):
@@ -159,7 +171,11 @@ def save_blurred_media(
             )
             dets: list[_DetLike] = detector.detect(frame)  # type: ignore[union-attr]
             person_boxes = [d.bbox_norm for d in dets]
-        except Exception:
+        except Exception as exc:
+            if require_detector:
+                raise PersonDetectorUnavailableError(
+                    f"Person blur detection failed ({type(exc).__name__}); refusing to write unverified frame."
+                ) from exc
             person_boxes = []
 
     blurred = default_blur_persons(image_bgr, person_boxes)
@@ -199,6 +215,7 @@ def capture_and_save_blurred_snapshot(
     image_bgr: NDArray[np.uint8],
     detector: object | None = None,
     is_synthetic_frame: bool = False,
+    require_detector: bool = False,
 ) -> dict:
     ts_slug = datetime.now(tz=timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     filename = f"{camera_id}_{ts_slug}.png"
@@ -210,6 +227,7 @@ def capture_and_save_blurred_snapshot(
         image_bgr=image_bgr,
         detector=detector,
         is_synthetic_frame=is_synthetic_frame,
+        require_detector=require_detector,
     )
 
 

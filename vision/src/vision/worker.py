@@ -27,11 +27,13 @@ from vision.models import (
     ShelfReferenceBundle,
     ShelfState,
     SourceClockType,
+    UnknownReason,
     WorkerMetrics,
 )
 from vision.privacy.blur import PersonBlurFilter
 from vision.shelf.reference_v1 import ReferenceCompareV1
 from vision.sources.file_source import FileVideoSource
+from vision.sources.rtsp_source import RtspVideoSource
 from vision.trackers.bytetrack import ByteTrackAdapter
 
 logger = logging.getLogger(__name__)
@@ -182,6 +184,8 @@ def run_worker_loop(
     shelf_references: dict[UUID, ShelfReferenceBundle] | None = None,
     privacy_filter: PrivacyFilter | None = None,
     alert_snapshot_dir: Path | None = None,
+    max_idle_polls: int | None = None,
+    idle_sleep_sec: float = 0.25,
 ) -> WorkerMetrics:
     """Execute VideoSource -> Detector -> Tracker -> Analytics/Shelf -> EventBuffer/Heartbeat."""
     proc = psutil.Process(os.getpid())
@@ -209,8 +213,11 @@ def run_worker_loop(
     pts_origin_ms = 0
     utc_origin = datetime.now(tz=timezone.utc)
     last_pts_ms = 0
-    last_clock_type: SourceClockType = "video_pts"
+    last_clock_type: SourceClockType = "capture_wall" if source.source_type == "rtsp" else "video_pts"
     flushed = False
+    idle_polls = 0
+    was_offline = False
+    last_offline_emit_mono = -1e9
 
     def _enqueue_dwells(results: list[DwellResult]) -> None:
         if event_buffer is None:
@@ -252,10 +259,84 @@ def run_worker_loop(
         execution_provider=detector.execution_provider,
     )
 
+    def _emit_offline_status() -> None:
+        nonlocal was_offline, last_offline_emit_mono, last_metrics
+        now_mono = time.monotonic()
+        if was_offline and (now_mono - last_offline_emit_mono) < 60.0:
+            return
+        was_offline = True
+        last_offline_emit_mono = now_mono
+        now_utc = datetime.now(tz=timezone.utc)
+        if event_buffer is not None:
+            event_buffer.enqueue(
+                EventEnvelope(
+                    event_id=uuid4(),
+                    schema_version=1,
+                    store_id=config.store_id,
+                    camera_id=config.camera_id,
+                    occurred_at_utc=now_utc,
+                    source_clock_type="capture_wall",
+                    type="camera_health",
+                    payload={
+                        "status": "offline",
+                        "reported_minutes": 1,
+                        "unknown_reason": str(UnknownReason.CAMERA_OFFLINE),
+                    },
+                )
+            )
+            for sz in shelf_zones:
+                event_buffer.enqueue(
+                    _shelf_obs_to_envelope(
+                        config=config,
+                        result=ShelfCheckResult(
+                            zone_id=sz.zone_id,
+                            observed_at_utc=now_utc,
+                            state=ShelfState.UNKNOWN,
+                            confidence_score=None,
+                            unknown_reason=UnknownReason.CAMERA_OFFLINE,
+                            method_version="camera_health",
+                        ),
+                        source_clock_type="capture_wall",
+                        blurred_snapshot_path=None,
+                    )
+                )
+        if shipper is not None:
+            shipper.ship_once()
+        stats = source.stats()
+        last_metrics = WorkerMetrics(
+            camera_id=config.camera_id,
+            processing_fps=0.0,
+            inference_ms_p50=_pct(inference_ms, 50),
+            inference_ms_p95=_pct(inference_ms, 95),
+            end_to_end_delay_ms=0.0,
+            dropped_frames=stats.frames_dropped,
+            cpu_pct=proc.cpu_percent(interval=None),
+            memory_rss_mb=proc.memory_info().rss / (1024 * 1024),
+            buffer_pending_count=_pending(),
+            execution_provider=detector.execution_provider,
+        )
+        _try_send_heartbeat(client, last_metrics, status="offline")
+
     try:
-        while (frame := source.read()) is not None:
+        while True:
             if stop_event is not None and stop_event.is_set():
                 break
+
+            frame = source.read()
+            if frame is None:
+                if source.source_type != "rtsp":
+                    break
+                idle_polls += 1
+                if getattr(source, "is_offline", False):
+                    _emit_offline_status()
+                if max_idle_polls is not None and idle_polls >= max_idle_polls:
+                    break
+                if idle_sleep_sec > 0.0:
+                    time.sleep(idle_sleep_sec)
+                continue
+
+            idle_polls = 0
+            was_offline = False
 
             if frames_processed == 0:
                 pts_origin_ms = frame.pts_ms
@@ -371,7 +452,8 @@ def run_worker_loop(
             buffer_pending_count=_pending(),
             execution_provider=detector.execution_provider,
         )
-        _try_send_heartbeat(client, last_metrics, status="online")
+        final_status = "offline" if was_offline else "online"
+        _try_send_heartbeat(client, last_metrics, status=final_status)
     except Exception:
         _flush_open_dwells()
         _try_send_heartbeat(client, last_metrics, status="degraded")
@@ -411,13 +493,20 @@ def main(argv: list[str] | None = None) -> int:
     shipper = EventShipper(buffer=event_buffer, api_url=args.api_url, ingest_api_key=ingest_key)
     try:
         cfg = client.fetch_camera_config(args.camera_id)
-        if cfg.source_type != "file":
-            raise SystemExit("Live RTSP source is scheduled for Milestone M7; use source_type='file' in M3.")
-        source = FileVideoSource(
-            path=cfg.source_ref,
-            clip_start_utc=datetime.now(tz=timezone.utc),
-            target_person_fps=cfg.target_person_fps,
-        )
+        if cfg.source_type == "file":
+            source: VideoSource = FileVideoSource(
+                path=cfg.source_ref,
+                clip_start_utc=datetime.now(tz=timezone.utc),
+                target_person_fps=cfg.target_person_fps,
+            )
+        elif cfg.source_type == "rtsp":
+            source = RtspVideoSource(
+                url_template=cfg.source_ref,
+                credentials_env_key=cfg.credentials_env_key,
+                target_person_fps=cfg.target_person_fps,
+            )
+        else:
+            raise SystemExit(f"Unsupported camera source_type: {cfg.source_type}")
         detector = YoloxOnnxDetector(
             model_path=args.model_path,
             input_size=None,

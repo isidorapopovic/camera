@@ -15,7 +15,9 @@ COPY backend/alembic ./backend/alembic
 
 RUN pip install --no-cache-dir ./vision ./backend
 
-RUN mkdir -p /data/media
+# Mount Apache-2.0 ONNX weights read-only at /app/models (see docker-compose.yml)
+# so snapshot and shelf-reference captures blur detected people fail-closed.
+RUN mkdir -p /data/media /app/models
 
 WORKDIR /app/backend
 

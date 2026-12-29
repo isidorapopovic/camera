@@ -15,6 +15,7 @@ from backend.config import get_settings
 from backend.db.models import Camera, ShelfReference, Store, User, Zone
 from backend.db.session import get_db
 from backend.schemas.setup import CameraCreate, CameraOut, CameraUpdate, SnapshotOut
+from backend.services.detector_loader import PersonDetectorUnavailableError, get_lazy_person_detector
 from backend.services.media import (
     capture_and_save_blurred_snapshot,
     generate_synthetic_demo_frame,
@@ -106,7 +107,7 @@ def delete_camera(
 
 
 def _get_snapshot_detector() -> object | None:
-    return None
+    return get_lazy_person_detector()
 
 
 @router.post("/{camera_id}/snapshot", response_model=SnapshotOut)
@@ -116,8 +117,13 @@ async def capture_camera_snapshot(
     user: User = Depends(require_role("owner")),
     db: Session = Depends(get_db),
 ) -> SnapshotOut:
-    """Capture/upload a still frame and MANDATORILY blur detected persons before saving."""
+    """Capture/upload a still frame and MANDATORILY blur detected persons before saving.
+
+    Fails closed (HTTP 503) on non-demo stores when no ONNX person detector can run.
+    """
     cam = _get_store_camera(db, user.store_id, camera_id)
+    store = db.get(Store, user.store_id)
+    is_demo_store = bool(cam.is_demo or (store is not None and store.is_demo))
     settings = get_settings()
     is_synthetic = False
 
@@ -139,14 +145,32 @@ async def capture_camera_snapshot(
         except RuntimeError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
 
-    saved = capture_and_save_blurred_snapshot(
-        media_root=settings.media_root,
-        store_id=user.store_id,
-        camera_id=cam.id,
-        image_bgr=frame_bgr,
-        detector=_get_snapshot_detector(),
-        is_synthetic_frame=is_synthetic,
-    )
+    require_detector = not is_demo_store
+    detector = None if (is_synthetic and is_demo_store) else _get_snapshot_detector()
+    if require_detector and detector is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "Person blur detector unavailable: configure valid ONNX weights via "
+                "VISION_MODEL_PATH before capturing non-demo snapshots."
+            ),
+        )
+
+    try:
+        saved = capture_and_save_blurred_snapshot(
+            media_root=settings.media_root,
+            store_id=user.store_id,
+            camera_id=cam.id,
+            image_bgr=frame_bgr,
+            detector=detector,
+            is_synthetic_frame=is_synthetic,
+            require_detector=require_detector,
+        )
+    except PersonDetectorUnavailableError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
     return SnapshotOut(
         snapshot_url=saved["snapshot_url"],
         width=saved["width"],

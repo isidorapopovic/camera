@@ -11,9 +11,10 @@ from sqlalchemy.orm import Session
 
 from backend.auth.dependencies import get_current_user, require_role
 from backend.config import get_settings
-from backend.db.models import Camera, User, Zone
+from backend.db.models import Camera, Store, User, Zone
 from backend.db.session import get_db
 from backend.schemas.alerts import ShelfReferenceOut
+from backend.services.detector_loader import PersonDetectorUnavailableError, get_lazy_person_detector
 from backend.services.media import generate_synthetic_shelf_reference_frame, read_video_first_frame
 from backend.services.shelf_references import (
     list_active_shelf_references,
@@ -25,7 +26,7 @@ router = APIRouter(prefix="/zones", tags=["shelf-references"])
 
 
 def _get_reference_detector() -> object | None:
-    return None
+    return get_lazy_person_detector()
 
 
 def _get_store_zone(db: Session, store_id: UUID, zone_id: UUID) -> Zone:
@@ -96,19 +97,39 @@ async def create_zone_reference(
         except RuntimeError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
 
+    store = db.get(Store, user.store_id)
+    is_demo_store = bool(cam.is_demo or (store is not None and store.is_demo))
+    require_detector = not is_demo_store
+    detector = None if (is_synthetic and is_demo_store) else _get_reference_detector()
+    if require_detector and detector is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "Person blur detector unavailable: configure valid ONNX weights via "
+                "VISION_MODEL_PATH before capturing non-demo shelf references."
+            ),
+        )
+
     settings = get_settings()
-    ref, saved = save_shelf_reference(
-        db,
-        media_root=settings.media_root,
-        store_id=user.store_id,
-        camera=cam,
-        zone=zone,
-        reference_type=reference_type,
-        user_id=user.id,
-        image_bgr=image_bgr,
-        detector=_get_reference_detector(),
-        is_synthetic_frame=is_synthetic,
-    )
+    try:
+        ref, saved = save_shelf_reference(
+            db,
+            media_root=settings.media_root,
+            store_id=user.store_id,
+            camera=cam,
+            zone=zone,
+            reference_type=reference_type,
+            user_id=user.id,
+            image_bgr=image_bgr,
+            detector=detector,
+            is_synthetic_frame=is_synthetic,
+            require_detector=require_detector,
+        )
+    except PersonDetectorUnavailableError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
     return ShelfReferenceOut(
         id=ref.id,
         zone_id=ref.zone_id,
