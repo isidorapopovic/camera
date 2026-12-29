@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from pathlib import Path
 import re
 from decimal import Decimal
 from typing import Any
@@ -17,6 +18,27 @@ from backend.db.session import get_db
 router = APIRouter(prefix="/settings", tags=["settings"])
 
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+SHOPPER_NOTICE_BANNER = "TEMPLATE — LEGAL REVIEW REQUIRED BEFORE STORE USE"
+_FALLBACK_NOTICE_MD = (
+    f"# {SHOPPER_NOTICE_BANNER}\n\n"
+    "## NOTICE: VIDEO ANALYTICS IN OPERATION\n\n"
+    "This store uses cameras for operational analytics: counting anonymous foot traffic "
+    "entering the store, measuring general aisle dwell times, and checking whether shelves "
+    "need restocking.\n\n"
+    "- Video is processed locally in this store and is NOT saved as recordings.\n"
+    "- No facial recognition, identity tracking, or demographic analysis is used.\n"
+    "- Only anonymous counts and time totals are retained. Any calibration image automatically blurs people.\n\n"
+    "Data Controller: [STORE LEGAL ENTITY NAME]\n"
+    "Contact / Privacy Inquiries: [EMAIL OR PHONE]\n"
+)
+
+
+class ShopperNoticeOut(BaseModel):
+    title: str
+    banner: str
+    legal_review_required: bool
+    notice_markdown: str
 
 
 class SettingsOut(BaseModel):
@@ -123,3 +145,24 @@ def update_settings_endpoint(
     db.commit()
     db.refresh(store)
     return _to_out(store)
+
+
+@router.get("/shopper-notice", response_model=ShopperNoticeOut)
+def get_shopper_notice_endpoint(
+    _user: User = Depends(get_current_user),
+) -> ShopperNoticeOut:
+    # Look up canonical repo template if present (works both locally and in Docker).
+    notice_md = _FALLBACK_NOTICE_MD
+    for candidate in (
+        Path("/app/deploy/shopper-notice-template.md"),
+        Path(__file__).resolve().parents[5] / "deploy" / "shopper-notice-template.md",
+    ):
+        if candidate.is_file():
+            notice_md = candidate.read_text(encoding="utf-8")
+            break
+    return ShopperNoticeOut(
+        title="Template Shopper Privacy Notice",
+        banner=SHOPPER_NOTICE_BANNER,
+        legal_review_required=True,
+        notice_markdown=notice_md,
+    )

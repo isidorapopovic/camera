@@ -188,8 +188,20 @@ describe("M5 Dashboard Pages", () => {
   it("SettingsPage disables edit controls for staff role", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () =>
-        new Response(
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/shopper-notice")) {
+          return new Response(
+            JSON.stringify({
+              title: "Template Shopper Privacy Notice",
+              banner: "TEMPLATE — LEGAL REVIEW REQUIRED BEFORE STORE USE",
+              legal_review_required: true,
+              notice_markdown: "# NOTICE: VIDEO ANALYTICS IN OPERATION\n\nNo facial recognition.",
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response(
           JSON.stringify({
             id: "s-1",
             name: "Demo Store",
@@ -203,13 +215,18 @@ describe("M5 Dashboard Pages", () => {
             is_demo: true,
           }),
           { status: 200 },
-        ),
-      ),
+        );
+      }),
     );
 
     render(<SettingsPage role="staff" onStoreUpdated={vi.fn()} />);
     const tzInput = await screen.findByLabelText(/Store timezone/i);
     expect(tzInput).toBeDisabled();
     expect(screen.queryByRole("button", { name: /Save settings/i })).not.toBeInTheDocument();
+    expect(
+      await screen.findByText(/TEMPLATE — LEGAL REVIEW REQUIRED BEFORE STORE USE/i),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Print Notice/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Download \.md/i })).toBeInTheDocument();
   });
 });
