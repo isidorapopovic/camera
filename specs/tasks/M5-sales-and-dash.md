@@ -130,7 +130,7 @@ Before starting **M6 — Promotion Suggestions**:
 - [x] Explicit confirmation that **Promotions** page is still a placeholder stub (M6) and demo visuals use `is_demo = true`.
 - [x] Plain-English summary (≤5 lines) + 1–3 key code spots (`path:start-end`) shared for human review.
 - [x] Exact local run commands provided.
-- [ ] **HARD STOP:** Wait for explicit human approval before starting M6.
+- [x] **HARD STOP:** Wait for explicit human approval before starting M6.
 
 ## 6. Observed Verification Results (2026-12-29)
 
