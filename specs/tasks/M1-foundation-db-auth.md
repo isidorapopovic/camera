@@ -197,7 +197,7 @@ Before starting **M2 — Video Input, Zone Drawing & Tracking**:
 - [x] Explicit note confirming **all** nav pages except Login/shell are currently placeholder stubs (M2–M6) and all seeded data is `is_demo = true`.
 - [x] Plain-English summary (≤5 lines) + 1–3 key code spots (`path:start-end`) shared for human review.
 - [x] Exact local run commands provided.
-- [ ] **HARD STOP:** Wait for explicit human approval before starting M2. *(Use `brief` before merging; `session-handoff` when clearing context.)*
+- [x] **HARD STOP:** Approved by owner on 2026-12-29; merged `milestone/m1-foundation-db-auth` into `main`. *(Next: `milestone/m2-video-zones-track`.)*
 
 ## 6. Observed Verification Results (2026-12-29)
 
