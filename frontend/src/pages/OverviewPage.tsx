@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, type OverviewData } from "../api/client";
 import { CsvExportButton } from "../components/CsvExportButton";
 import { DateRangeFilter } from "../components/DateRangeFilter";
+import { LiveCameraWall } from "../components/LiveCameraWall";
 import { StoreTimezoneBadge } from "../components/StoreTimezoneBadge";
 import { TrendChart } from "../components/TrendChart";
 import { UnknownGapOverlay } from "../components/UnknownGapOverlay";
@@ -94,6 +95,8 @@ export function OverviewPage({ storeTimezone }: OverviewPageProps) {
       </div>
 
       {error && <div className="form-error">{error}</div>}
+
+      <LiveCameraWall storeTimezone={data?.store_timezone ?? storeTimezone} />
 
       <div className="kpi-grid tabular">
         <div className="kpi-card">

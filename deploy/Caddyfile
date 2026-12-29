@@ -16,6 +16,14 @@
 		}
 	}
 
+	# Unbuffered MJPEG live preview stream (person-blurred RAM-only frames)
+	handle /api/v1/cameras/*/live.mjpeg* {
+		reverse_proxy backend:8000 {
+			flush_interval -1
+			header_up X-Forwarded-Proto https
+		}
+	}
+
 	handle /api/* {
 		reverse_proxy backend:8000 {
 			header_up X-Forwarded-Proto https

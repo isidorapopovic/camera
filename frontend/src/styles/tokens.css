@@ -1530,6 +1530,238 @@ body,
   color: var(--ink-primary);
 }
 
+/* Live Camera Wall & Inspector Modal */
+.live-wall-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.live-wall-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.blur-lock-pill {
+  display: inline-flex;
+  align-items: center;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: #065f46;
+  background: #d1fae5;
+  border: 1px solid #6ee7b7;
+  padding: 4px 8px;
+  border-radius: 4px;
+}
+
+.live-wall-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+  gap: 14px;
+}
+
+.live-wall-grid.is-single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.live-cam-card {
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--bg-surface);
+}
+
+.live-cam-stage {
+  position: relative;
+  background: #0d1720;
+  aspect-ratio: 16 / 9;
+  max-height: 360px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.cam-stage-media,
+.sim-feed-stage,
+.sim-feed-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+  background: #0d1720;
+}
+
+.cam-stage-media.is-stale {
+  opacity: 0.72;
+  filter: grayscale(0.25);
+}
+
+.cam-offline-placeholder {
+  color: #cbd5e1;
+  text-align: center;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cam-offline-placeholder strong {
+  color: #f1f5f9;
+  font-size: 14px;
+}
+
+.cam-offline-placeholder span {
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.live-cam-badge-bar {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  display: flex;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.cam-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 4px 8px;
+  border-radius: 4px;
+}
+
+.badge-live {
+  background: rgba(6, 78, 59, 0.92);
+  color: #a7f3d0;
+  border: 1px solid #10b981;
+}
+
+.cam-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #34d399;
+}
+
+.badge-sim {
+  background: rgba(146, 64, 14, 0.94);
+  color: #fef3c7;
+  border: 1px solid #f59e0b;
+}
+
+.badge-static {
+  background: rgba(30, 41, 59, 0.92);
+  color: #fde68a;
+  border: 1px solid #94a3b8;
+}
+
+.badge-offline {
+  background: rgba(127, 29, 29, 0.92);
+  color: #fee2e2;
+  border: 1px solid #f87171;
+}
+
+.live-cam-inspect-btn {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  background: rgba(16, 32, 44, 0.88);
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 4px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.live-cam-inspect-btn:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.live-cam-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  font-size: 12px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.live-cam-footer strong {
+  display: block;
+  font-size: 13px;
+  color: var(--ink-primary);
+}
+
+.live-cam-sub {
+  color: var(--ink-secondary);
+}
+
+.modal-inspector {
+  max-width: 960px;
+  width: 94vw;
+}
+
+.inspector-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  flex-wrap: wrap;
+}
+
+.inspector-stage {
+  background: #0d1720;
+  border-radius: 6px;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+  width: 100%;
+  margin: 12px 0;
+}
+
+.inspector-zones h4 {
+  margin: 0 0 8px;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-secondary);
+}
+
+.inspector-zone-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.inspector-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 4px;
+  border: 1px solid var(--border-subtle);
+  background: #f8fafc;
+}
+
+.inspector-chip span {
+  font-size: 11px;
+  color: var(--ink-secondary);
+  text-transform: uppercase;
+}
+
 @media print {
   .nav-rail,
   .demo-banner,

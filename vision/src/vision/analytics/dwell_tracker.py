@@ -199,5 +199,18 @@ class DwellTracker:
             sessions.clear()
         return emitted
 
+    def active_dwell_seconds(self, frame_ts_ms: int) -> dict[int, float]:
+        """Return max active dwell duration (seconds) per live track_id for preview HUD."""
+        result: dict[int, float] = {}
+        for sessions in self._sessions.values():
+            for session in sessions:
+                if session.state != "active":
+                    continue
+                dur = max(0.0, (frame_ts_ms - session.entered_at_ms) / 1000.0)
+                prev = result.get(session.current_track_id, 0.0)
+                if dur > prev:
+                    result[session.current_track_id] = dur
+        return result
+
     def reset(self) -> None:
         self._sessions.clear()

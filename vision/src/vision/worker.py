@@ -30,6 +30,7 @@ from vision.models import (
     UnknownReason,
     WorkerMetrics,
 )
+from vision.preview import render_blurred_preview
 from vision.privacy.blur import PersonBlurFilter
 from vision.shelf.reference_v1 import ReferenceCompareV1
 from vision.sources.file_source import FileVideoSource
@@ -166,6 +167,32 @@ def _try_send_heartbeat(client: BackendConfigClient, metrics: WorkerMetrics, sta
         logger.warning("Heartbeat failed (status=%s, camera=%s): %s", status, metrics.camera_id, exc)
 
 
+def _try_push_preview(
+    client: BackendConfigClient,
+    *,
+    camera_id: UUID,
+    hud_jpeg: bytes,
+    clean_jpeg: bytes,
+    fps: float,
+    active_tracks: int,
+    status: str = "online",
+) -> None:
+    push_fn = getattr(client, "push_preview_frame", None)
+    if push_fn is None:
+        return
+    try:
+        push_fn(
+            camera_id,
+            hud_jpeg,
+            clean_jpeg,
+            fps=fps,
+            active_tracks=active_tracks,
+            status=status,
+        )
+    except httpx.HTTPError as exc:
+        logger.debug("Preview frame push failed (camera=%s): %s", camera_id, exc)
+
+
 def run_worker_loop(
     *,
     config: WorkerCameraConfig,
@@ -186,6 +213,11 @@ def run_worker_loop(
     alert_snapshot_dir: Path | None = None,
     max_idle_polls: int | None = None,
     idle_sleep_sec: float = 0.25,
+    preview_fps: float = 2.5,
+    enable_preview: bool = True,
+    preview_only: bool = False,
+    realtime_pacing: bool = False,
+    loop_file: bool = False,
 ) -> WorkerMetrics:
     """Execute VideoSource -> Detector -> Tracker -> Analytics/Shelf -> EventBuffer/Heartbeat."""
     proc = psutil.Process(os.getpid())
@@ -205,6 +237,11 @@ def run_worker_loop(
     shelf_interval_ms = max(1, int(config.shelf_check_interval_sec)) * 1000
     last_shelf_pts_ms: int | None = None
     refs_map = shelf_references or {}
+    shelf_states: dict[UUID, ShelfState] = {z.zone_id: ShelfState.UNKNOWN for z in shelf_zones}
+    min_preview_interval_sec = (1.0 / preview_fps) if (enable_preview and preview_fps > 0.0) else None
+    last_preview_push_mono = -1e9
+    frame_pace_sec = (1.0 / max(config.target_person_fps, 0.5)) if (realtime_pacing and source.source_type == "file") else 0.0
+    next_frame_mono = time.monotonic()
 
     inference_ms: list[float] = []
     frames_processed = 0
@@ -244,7 +281,8 @@ def run_worker_loop(
         if flushed:
             return
         flushed = True
-        _enqueue_dwells(dwells.flush(last_pts_ms))
+        if not preview_only:
+            _enqueue_dwells(dwells.flush(last_pts_ms))
 
     last_metrics = WorkerMetrics(
         camera_id=config.camera_id,
@@ -325,6 +363,15 @@ def run_worker_loop(
             frame = source.read()
             if frame is None:
                 if source.source_type != "rtsp":
+                    if loop_file and (stop_event is None or not stop_event.is_set()):
+                        source.close()
+                        source.open()
+                        tracker.reset()
+                        dwells.reset()
+                        last_shelf_pts_ms = None
+                        for sz in shelf_zones:
+                            shelf_states[sz.zone_id] = ShelfState.UNKNOWN
+                        continue
                     break
                 idle_polls += 1
                 if getattr(source, "is_offline", False):
@@ -337,6 +384,12 @@ def run_worker_loop(
 
             idle_polls = 0
             was_offline = False
+
+            if frame_pace_sec > 0.0:
+                now_mono = time.monotonic()
+                if next_frame_mono > now_mono:
+                    time.sleep(next_frame_mono - now_mono)
+                next_frame_mono = max(now_mono, next_frame_mono) + frame_pace_sec
 
             if frames_processed == 0:
                 pts_origin_ms = frame.pts_ms
@@ -353,7 +406,7 @@ def run_worker_loop(
             frames_processed += 1
 
             crossings = crosser.process_tracks(tracks, config.zones, frame.pts_ms)
-            if event_buffer is not None:
+            if not preview_only and event_buffer is not None:
                 for crossing in crossings:
                     event_buffer.enqueue(
                         _crossing_to_envelope(
@@ -364,12 +417,14 @@ def run_worker_loop(
                         )
                     )
 
-            _enqueue_dwells(dwells.update(tracks, config.zones, frame.pts_ms))
+            emitted_dwells = dwells.update(tracks, config.zones, frame.pts_ms)
+            if not preview_only:
+                _enqueue_dwells(emitted_dwells)
 
             if (
                 shelf_checker is not None
-                and event_buffer is not None
                 and shelf_zones
+                and (not preview_only and event_buffer is not None or preview_only)
                 and (last_shelf_pts_ms is None or (frame.pts_ms - last_shelf_pts_ms) >= shelf_interval_ms)
             ):
                 last_shelf_pts_ms = frame.pts_ms
@@ -384,9 +439,12 @@ def run_worker_loop(
                         ),
                     )
                     shelf_res = shelf_checker.evaluate(frame, sz, ref_bundle, person_boxes)
+                    shelf_states[sz.zone_id] = shelf_res.state
                     snap_url: str | None = None
                     if (
-                        config.save_blurred_alert_snapshots
+                        not preview_only
+                        and event_buffer is not None
+                        and config.save_blurred_alert_snapshots
                         and alert_snapshot_dir is not None
                         and shelf_res.state in (ShelfState.LOW, ShelfState.EMPTY)
                     ):
@@ -403,13 +461,44 @@ def run_worker_loop(
                             tmp_file.write_bytes(encoded.tobytes())
                             os.replace(tmp_file, target)
                             snap_url = f"/api/v1/media/alerts/{fname}"
-                    event_buffer.enqueue(
-                        _shelf_obs_to_envelope(
-                            config=config,
-                            result=shelf_res,
-                            source_clock_type=frame.source_clock_type,
-                            blurred_snapshot_path=snap_url,
+                    if not preview_only and event_buffer is not None:
+                        event_buffer.enqueue(
+                            _shelf_obs_to_envelope(
+                                config=config,
+                                result=shelf_res,
+                                source_clock_type=frame.source_clock_type,
+                                blurred_snapshot_path=snap_url,
+                            )
                         )
+
+            if min_preview_interval_sec is not None and getattr(client, "push_preview_frame", None) is not None:
+                now_mono = time.monotonic()
+                if (now_mono - last_preview_push_mono) >= min_preview_interval_sec:
+                    last_preview_push_mono = now_mono
+                    elapsed_preview = max(time.perf_counter() - started, 1e-6)
+                    live_fps = frames_processed / elapsed_preview
+                    active_tracks = [t for t in tracks if t.state == "active"]
+                    rendered = render_blurred_preview(
+                        frame=frame,
+                        person_boxes=[d.bbox_norm for d in dets],
+                        tracks=active_tracks,
+                        zones=config.zones,
+                        shelf_states=shelf_states,
+                        dwell_seconds=dwells.active_dwell_seconds(frame.pts_ms),
+                        fps=live_fps,
+                        status="online",
+                        store_timezone=config.store_timezone,
+                        privacy_filter=blurrer,
+                        jpeg_quality=70,
+                    )
+                    _try_push_preview(
+                        client,
+                        camera_id=config.camera_id,
+                        hud_jpeg=rendered.hud_jpeg,
+                        clean_jpeg=rendered.clean_jpeg,
+                        fps=live_fps,
+                        active_tracks=len(active_tracks),
+                        status="online",
                     )
 
             if frames_processed % max(heartbeat_every_frames, 1) == 0:
@@ -502,6 +591,19 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Optional ISO UTC start timestamp for file replay (defaults to now UTC so events show in today's dashboard)",
     )
+    parser.add_argument(
+        "--preview-fps",
+        type=float,
+        default=2.5,
+        help="Rate to push blurred RAM-only preview frames to backend (0 disables)",
+    )
+    parser.add_argument("--realtime", action="store_true", help="Pace file reads to target_person_fps")
+    parser.add_argument("--loop", action="store_true", help="Loop file source continuously until interrupted")
+    parser.add_argument(
+        "--preview-only",
+        action="store_true",
+        help="Stream blurred preview HUD + heartbeats without persisting duplicate DB events",
+    )
     args = parser.parse_args(argv)
 
     ingest_key = os.environ.get("INGEST_API_KEY", "")
@@ -566,6 +668,11 @@ def main(argv: list[str] | None = None) -> int:
             shelf_references=shelf_refs,
             privacy_filter=PersonBlurFilter(),
             alert_snapshot_dir=alert_dir,
+            preview_fps=args.preview_fps,
+            enable_preview=args.preview_fps > 0.0,
+            preview_only=args.preview_only,
+            realtime_pacing=args.realtime,
+            loop_file=args.loop,
         )
         print(
             f"Worker finished camera={metrics.camera_id} fps={metrics.processing_fps:.2f} "

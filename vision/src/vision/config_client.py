@@ -38,6 +38,7 @@ class WorkerCameraConfig:
     save_blurred_alert_snapshots: bool
     zones: tuple[ZoneConfig, ...]
     shelf_references: tuple[ShelfReferenceMeta, ...] = ()
+    store_timezone: str = "UTC"
 
 
 class BackendConfigClient:
@@ -101,6 +102,7 @@ class BackendConfigClient:
             save_blurred_alert_snapshots=bool(thr.get("save_blurred_alert_snapshots", True)),
             zones=tuple(zones),
             shelf_references=refs,
+            store_timezone=str(thr.get("store_timezone", "UTC")),
         )
 
     def fetch_shelf_references(self, config: WorkerCameraConfig) -> dict[UUID, ShelfReferenceBundle]:
@@ -164,6 +166,32 @@ class BackendConfigClient:
                 "memory_rss_mb": round(metrics.memory_rss_mb, 2),
                 "buffer_pending_count": metrics.buffer_pending_count,
                 "execution_provider": metrics.execution_provider,
+            },
+        )
+        resp.raise_for_status()
+        return resp.json()
+
+    def push_preview_frame(
+        self,
+        camera_id: UUID,
+        hud_jpeg: bytes,
+        clean_jpeg: bytes,
+        *,
+        fps: float,
+        active_tracks: int,
+        status: str = "online",
+    ) -> dict:
+        resp = self._client.post(
+            f"{self._api_url}/api/v1/ingest/cameras/{camera_id}/preview-frame",
+            headers=self._headers,
+            files={
+                "frame": ("preview_hud.jpg", hud_jpeg, "image/jpeg"),
+                "clean_frame": ("preview_clean.jpg", clean_jpeg, "image/jpeg"),
+            },
+            data={
+                "fps": f"{fps:.2f}",
+                "active_tracks": str(active_tracks),
+                "status": status,
             },
         )
         resp.raise_for_status()
