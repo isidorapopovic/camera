@@ -42,18 +42,19 @@ describe("ShelfSense AuthShell", () => {
   });
 
   it("renders persistent SYNTHETIC DEMO MODE banner and allows sign out", async () => {
-    vi.spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(
-        mockJsonResponse({
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/auth/me")) {
+        return mockJsonResponse({
           id: "u1",
           store_id: "s1",
           email: "owner@demo.shelfsense.local",
           role: "owner",
           is_active: true,
-        }),
-      )
-      .mockResolvedValueOnce(
-        mockJsonResponse({
+        });
+      }
+      if (url.includes("/stores/current")) {
+        return mockJsonResponse({
           id: "s1",
           name: "ShelfSense Demo Market",
           timezone: "Europe/Belgrade",
@@ -62,15 +63,34 @@ describe("ShelfSense AuthShell", () => {
           dwell_engaged_sec: "15.00",
           save_blurred_alert_snapshots: true,
           is_demo: true,
-        }),
-      )
-      .mockResolvedValueOnce(mockJsonResponse({ ok: true }));
+        });
+      }
+      if (url.includes("/analytics/overview")) {
+        return mockJsonResponse({
+          from_date: "2026-12-01",
+          to_date: "2026-12-29",
+          granularity: "day",
+          store_timezone: "Europe/Belgrade",
+          totals: {
+            visits_inward: 0,
+            visits_outward: 0,
+            sales_units: "0.000",
+            sales_net_amount: "0.00",
+            transaction_count: 0,
+            valid_camera_minutes: 0,
+            unknown_minutes: 0,
+          },
+          series: [],
+        });
+      }
+      return mockJsonResponse({ ok: true });
+    });
 
     render(<App />);
     expect(await screen.findByText(/SYNTHETIC DEMO MODE/i)).toBeInTheDocument();
     expect(screen.getByText(/ShelfSense Demo Market/i)).toBeInTheDocument();
     expect(screen.getAllByText(/Europe\/Belgrade/i).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText(/Milestone M5/i)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Overview" })).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: /sign out/i }));
     await waitFor(() => {
