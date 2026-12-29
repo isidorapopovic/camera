@@ -160,11 +160,12 @@ Before installing ShelfSense in a live store:
 - [x] Exact local deploy, run, backup, and rollback commands provided.
 - [ ] **HARD STOP:** Wait for explicit owner & legal sign-off before live-store pilot deployment. *(Use `brief` before merging M7 and `session-handoff` when wrapping up.)*
 
-### Observed Verification Results (2026-12-29)
-- **`vision/tests`:** `63 passed in 9.26s`
-- **`backend/tests` + `tests/integration`:** `87 passed, 12 warnings in 133.71s (0:02:13)` (plus `test_retention_purge.py` re-run after CLI fix `662b85a`: `6 passed, 2 warnings in 3.11s`)
-- **`frontend` tests (`vitest --run`):** `5` files, `18 passed` (`5.09s`)
-- **`frontend` build (`tsc -b && vite build`):** exit `0` — `dist/assets/index-DTajrXZg.js 284.64 kB`, `index-CXFfKJx7.css 21.33 kB` (`967ms`)
+### Observed Verification Results (2026-12-29 — updated after fail-closed ONNX blur fix `03b9206`)
+- **`vision/tests`:** `63 passed in 19.73s`
+- **`backend/tests` + `tests/integration`:** `93 passed, 12 warnings in 170.10s (0:02:50)` (includes fail-closed `503` missing-model tests, real `yolox_tiny.onnx` blur-spy tests for both snapshots and shelf references, and raising-detector guard)
+- **`frontend` tests (`vitest --run`):** `5` files, `18 passed` (`12.03s`)
+- **`frontend` build (`tsc -b && vite build`):** exit `0` — `dist/assets/index-DTajrXZg.js 284.64 kB`, `index-CXFfKJx7.css 21.33 kB` (`1.40s`)
+- **Docker backend ONNX verification:** `DOCKER_DETECTOR: YoloxOnnxDetector name= yolox_tiny provider= CPUExecutionProvider threads= 4` (`/app/models` mounted read-only in `deploy/docker-compose.yml`, `VISION_MODEL_PATH=/app/models/yolox_tiny.onnx`, `VISION_INTRA_OP_THREADS=4`)
 - **`npm --prefix frontend audit --omit=dev`:** `found 0 vulnerabilities` (full audit: `5` dev-only advisories in `vitest`/`@vitest/mocker`/`tinypool`/`jsdom`/`parse5` requiring breaking major upgrades)
 - **ONNX Runtime CPU Benchmark (`synthetic_in_memory`, 1280×720, 30 runs; `Windows-11-10.0.26300-SP0`, Intel Family 6 Model 186, `12` logical CPUs, `15.65 GB` RAM, `onnxruntime 1.32.0`, `CPUExecutionProvider`, `gpu_available: false`):**
   - `yolox_s` 640×640: 1t `3.84 FPS` (P50 `257.60ms`, P95 `293.13ms`, `164.3 MB`), 2t `7.37 FPS` (P50 `131.33ms`), 4t `7.99 FPS` (P50 `123.60ms`, `2.08x`)
