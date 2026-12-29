@@ -465,8 +465,30 @@ def run_worker_loop(
     return last_metrics
 
 
+def _resolve_source_path(
+    source_ref: str,
+    clip_override: Path | None = None,
+    local_clips_root: Path | None = None,
+) -> Path:
+    """Resolve a camera file path cleanly across Docker (/app/local_clips/...) and host runs."""
+    if clip_override is not None:
+        return clip_override
+    direct = Path(source_ref)
+    if direct.is_file():
+        return direct
+    prefix = "/app/local_clips/"
+    normalized = source_ref.replace("\\", "/")
+    if normalized.startswith(prefix):
+        rel = normalized[len(prefix) :]
+        root = local_clips_root or (Path(__file__).resolve().parents[3] / "local_clips")
+        candidate = root / rel
+        if candidate.is_file():
+            return candidate
+    return direct
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="ShelfSense Vision Worker (M3: counting, dwell, offline buffer)")
+    parser = argparse.ArgumentParser(description="ShelfSense Vision Worker (counting, dwell, shelf, offline buffer, RTSP)")
     parser.add_argument("--camera-id", required=True, type=UUID)
     parser.add_argument("--api-url", default="http://127.0.0.1:8000")
     parser.add_argument("--model-path", type=Path, default=Path("models/yolox_tiny.onnx"))
@@ -474,6 +496,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--intra-op-threads", type=int, default=4)
     parser.add_argument("--max-frames", type=int, default=None)
     parser.add_argument("--heartbeat-every-frames", type=int, default=12)
+    parser.add_argument("--clip-override", type=Path, default=None, help="Override camera file source_ref for local MP4 replay")
+    parser.add_argument(
+        "--clip-start-utc",
+        default=None,
+        help="Optional ISO UTC start timestamp for file replay (defaults to now UTC so events show in today's dashboard)",
+    )
     args = parser.parse_args(argv)
 
     ingest_key = os.environ.get("INGEST_API_KEY", "")
@@ -494,9 +522,16 @@ def main(argv: list[str] | None = None) -> int:
     try:
         cfg = client.fetch_camera_config(args.camera_id)
         if cfg.source_type == "file":
+            clip_start = (
+                datetime.fromisoformat(args.clip_start_utc.replace("Z", "+00:00"))
+                if args.clip_start_utc
+                else datetime.now(tz=timezone.utc)
+            )
+            if clip_start.tzinfo is None:
+                clip_start = clip_start.replace(tzinfo=timezone.utc)
             source: VideoSource = FileVideoSource(
-                path=cfg.source_ref,
-                clip_start_utc=datetime.now(tz=timezone.utc),
+                path=_resolve_source_path(cfg.source_ref, clip_override=args.clip_override),
+                clip_start_utc=clip_start,
                 target_person_fps=cfg.target_person_fps,
             )
         elif cfg.source_type == "rtsp":

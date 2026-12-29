@@ -15,7 +15,8 @@ models/
 *.pt
 
 # Local video footage & images (privacy guardrail)
-local_clips/
+local_clips/*
+!local_clips/README.md
 *.mp4
 *.mkv
 *.avi
@@ -37,6 +38,8 @@ local_buffer/
 
 # Evaluation & scratch outputs
 eval_report*.json
+benchmark_report*.json
+pilot_report*.md
 .superpowers/
 
 # Frontend build & deps

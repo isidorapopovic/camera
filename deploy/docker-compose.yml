@@ -34,6 +34,7 @@ services:
     volumes:
       - media_data:/data/media
       - ../models:/app/models:ro
+      - ../local_clips:/app/local_clips:ro
       - ./shopper-notice-template.md:/app/deploy/shopper-notice-template.md:ro
     depends_on:
       postgres:
@@ -92,6 +93,7 @@ services:
     environment:
       INGEST_API_KEY: ${INGEST_API_KEY}
       VISION_BUFFER_PATH: /data/buffer/events.db
+      MEDIA_ROOT: /data/media
     volumes:
       - media_data:/data/media
       - buffer_data:/data/buffer
