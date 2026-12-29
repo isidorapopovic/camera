@@ -122,6 +122,144 @@ export interface ShelfStatusItem {
   open_alert: AlertItem | null;
 }
 
+export interface OverviewSeriesPoint {
+  bucket: string;
+  visits_inward: number | null;
+  visits_outward: number | null;
+  sales_units: string;
+  sales_net_amount: string;
+  transaction_count: number;
+  valid_camera_minutes: number;
+  unknown_minutes: number;
+  is_unknown: boolean;
+}
+
+export interface OverviewData {
+  from_date: string;
+  to_date: string;
+  granularity: "hour" | "day" | "month";
+  store_timezone: string;
+  totals: {
+    visits_inward: number;
+    visits_outward: number;
+    sales_units: string;
+    sales_net_amount: string;
+    transaction_count: number;
+    valid_camera_minutes: number;
+    unknown_minutes: number;
+  };
+  series: OverviewSeriesPoint[];
+}
+
+export interface ZoneSummaryRow {
+  zone_id: string;
+  zone_name: string;
+  zone_type: string;
+  camera_id: string;
+  camera_name: string;
+  stops_count: number;
+  engaged_count: number;
+  total_dwell_sec: string;
+  avg_dwell_sec: number | null;
+  valid_camera_minutes: number;
+  unknown_minutes: number;
+  is_unknown: boolean;
+}
+
+export interface HeatmapZone {
+  zone_id: string;
+  zone_name: string;
+  zone_type: string;
+  polygon_norm: [number, number][];
+  centroid_norm: [number, number];
+  stops_count: number;
+  engaged_count: number;
+  intensity: number;
+  is_unknown: boolean;
+}
+
+export interface HeatmapCamera {
+  camera_id: string;
+  camera_name: string;
+  status: string;
+  snapshot_url: string | null;
+  zones: HeatmapZone[];
+}
+
+export interface HeatmapData {
+  from_date: string;
+  to_date: string;
+  store_timezone: string;
+  max_stops: number;
+  cameras: HeatmapCamera[];
+}
+
+export interface SalesRowError {
+  line_number: number;
+  column: string;
+  code: string;
+  message: string;
+}
+
+export interface SalesDryRunResult {
+  row_count: number;
+  valid_count: number;
+  error_count: number;
+  duplicate_count: number;
+  is_duplicate_file: boolean;
+  errors: SalesRowError[];
+}
+
+export interface SalesImportBatch {
+  id: string;
+  filename: string;
+  file_sha256: string;
+  row_count: number;
+  imported_count: number;
+  duplicate_count: number;
+  error_count: number;
+  status: string;
+  imported_at_utc: string;
+}
+
+export interface SalesComparisonRow {
+  zone_id: string;
+  zone_name: string;
+  zone_type: string;
+  stops_count: number;
+  engaged_count: number;
+  units_sold: string;
+  net_amount: string;
+  units_per_100_stops: number | null;
+  is_unknown: boolean;
+  shared_sku_count: number;
+  secondary_sku_count: number;
+  shared_badge: string | null;
+}
+
+export interface SalesComparisonData {
+  from_date: string;
+  to_date: string;
+  store_timezone: string;
+  store_total_units: string;
+  store_total_net_amount: string;
+  disclaimer: string;
+  rows: SalesComparisonRow[];
+}
+
+export interface StoreSettings {
+  id: string;
+  name: string;
+  timezone: string;
+  event_retention_days: number;
+  dwell_stop_sec: string;
+  dwell_engaged_sec: string;
+  save_blurred_alert_snapshots: boolean;
+  open_hours_json: Record<string, unknown>;
+  promo_config_json: Record<string, unknown>;
+  is_demo: boolean;
+}
+
 export class ApiError extends Error {
   status: number;
   detail: string;
@@ -250,4 +388,51 @@ export const api = {
       body: fd,
     });
   },
+
+  analyticsOverview: (fromDate: string, toDate: string, granularity: "hour" | "day" | "month") =>
+    requestJson<OverviewData>(
+      `/api/v1/analytics/overview?from=${encodeURIComponent(fromDate)}&to=${encodeURIComponent(toDate)}&granularity=${granularity}`,
+    ),
+  analyticsZones: (fromDate: string, toDate: string) =>
+    requestJson<ZoneSummaryRow[]>(
+      `/api/v1/analytics/zones?from=${encodeURIComponent(fromDate)}&to=${encodeURIComponent(toDate)}`,
+    ),
+  analyticsHeatmap: (fromDate: string, toDate: string) =>
+    requestJson<HeatmapData>(
+      `/api/v1/analytics/heatmap?from=${encodeURIComponent(fromDate)}&to=${encodeURIComponent(toDate)}`,
+    ),
+  analyticsExportUrl: (dataset: "overview" | "zones" | "sales_comparison", fromDate: string, toDate: string) =>
+    `/api/v1/analytics/export.csv?dataset=${dataset}&from=${encodeURIComponent(fromDate)}&to=${encodeURIComponent(toDate)}`,
+
+  salesComparison: (fromDate: string, toDate: string) =>
+    requestJson<SalesComparisonData>(
+      `/api/v1/sales/comparison?from=${encodeURIComponent(fromDate)}&to=${encodeURIComponent(toDate)}`,
+    ),
+  listSalesImports: () => requestJson<SalesImportBatch[]>("/api/v1/sales/imports"),
+  uploadSalesCsv: async (file: File, dryRun: boolean) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    const resp = await fetch(`/api/v1/sales/imports?dry_run=${dryRun ? "true" : "false"}`, {
+      method: "POST",
+      credentials: "include",
+      body: fd,
+    });
+    const body = await resp.json().catch(() => ({}));
+    return { status: resp.status, ok: resp.ok, body };
+  },
+
+  getSettings: () => requestJson<StoreSettings>("/api/v1/settings"),
+  updateSettings: (payload: Partial<{
+    name: string;
+    timezone: string;
+    event_retention_days: number;
+    dwell_stop_sec: number;
+    dwell_engaged_sec: number;
+    save_blurred_alert_snapshots: boolean;
+    open_hours_json: Record<string, unknown>;
+  }>) =>
+    requestJson<StoreSettings>("/api/v1/settings", {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
 };
