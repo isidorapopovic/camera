@@ -46,6 +46,7 @@ def save_shelf_reference(
     image_bgr: NDArray[np.uint8],
     detector: object | None = None,
     is_synthetic_frame: bool = False,
+    require_detector: bool = False,
 ) -> tuple[ShelfReference, dict]:
     """Blur persons before disk write, deactivate prior ref of same type, and clear false-alarm cooldown."""
     now = datetime.now(tz=timezone.utc)
@@ -60,6 +61,7 @@ def save_shelf_reference(
         image_bgr=image_bgr,
         detector=detector,
         is_synthetic_frame=is_synthetic_frame,
+        require_detector=require_detector,
     )
 
     db.execute(

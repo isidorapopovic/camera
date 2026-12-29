@@ -27,10 +27,13 @@ services:
       DATABASE_URL: postgresql+pg8000://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       ASYNC_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       MEDIA_ROOT: /data/media
+      VISION_MODEL_PATH: ${VISION_MODEL_PATH:-/app/models/yolox_tiny.onnx}
+      VISION_INTRA_OP_THREADS: ${VISION_INTRA_OP_THREADS:-4}
     ports:
       - "8000:8000"
     volumes:
       - media_data:/data/media
+      - ../models:/app/models:ro
       - ./shopper-notice-template.md:/app/deploy/shopper-notice-template.md:ro
     depends_on:
       postgres:
