@@ -32,6 +32,31 @@ export interface CameraItem {
   created_at_utc: string;
 }
 
+export interface LiveCameraZone {
+  id: string;
+  name: string;
+  zone_type: ZoneType;
+  polygon_norm: [number, number][];
+  inward_vector: [number, number] | null;
+  shelf_state: "full" | "low" | "empty" | "unknown" | null;
+}
+
+export interface LiveCameraStatusItem {
+  camera_id: string;
+  camera_name: string;
+  source_type: "file" | "rtsp";
+  status: string;
+  is_demo: boolean;
+  is_live: boolean;
+  frame_age_sec: number | null;
+  preview_fps: number | null;
+  active_tracks: number;
+  last_heartbeat_utc: string | null;
+  last_snapshot_url: string | null;
+  zones: LiveCameraZone[];
+  shelf_states: Record<string, string>;
+}
+
 export interface LinkedProduct {
   product_id: string;
   sku: string;
@@ -354,6 +379,11 @@ export const api = {
   currentStore: () => requestJson<StoreProfile>("/api/v1/stores/current"),
 
   listCameras: () => requestJson<CameraItem[]>("/api/v1/cameras"),
+  listCamerasLiveStatus: () => requestJson<LiveCameraStatusItem[]>("/api/v1/cameras/live-status"),
+  cameraLiveMjpegUrl: (cameraId: string, hud: boolean) =>
+    `/api/v1/cameras/${cameraId}/live.mjpeg?hud=${hud ? "true" : "false"}`,
+  cameraPreviewJpgUrl: (cameraId: string, hud: boolean) =>
+    `/api/v1/cameras/${cameraId}/preview.jpg?hud=${hud ? "true" : "false"}`,
   createCamera: (payload: {
     name: string;
     source_type: "file" | "rtsp";

@@ -1,21 +1,23 @@
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
+from fastapi.responses import FileResponse, Response, StreamingResponse
 import cv2
 import numpy as np
-from sqlalchemy import select
+from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
 from backend.auth.dependencies import get_current_user, require_ingest_key, require_role
 from backend.config import get_settings
-from backend.db.models import Camera, ShelfReference, Store, User, Zone
+from backend.db.models import Camera, ShelfObservation, ShelfReference, Store, User, Zone
 from backend.db.session import get_db
 from backend.schemas.setup import CameraCreate, CameraOut, CameraUpdate, SnapshotOut
 from backend.services.detector_loader import PersonDetectorUnavailableError, get_lazy_person_detector
+from backend.services.live_preview import live_preview_store
 from backend.services.media import (
     capture_and_save_blurred_snapshot,
     generate_synthetic_demo_frame,
@@ -32,6 +34,150 @@ def _get_store_camera(db: Session, store_id: UUID, camera_id: UUID) -> Camera:
     if cam is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Camera not found")
     return cam
+
+
+def _latest_snapshot_url(media_root: str, store_id: UUID, camera_id: UUID) -> str | None:
+    snap_dir = Path(media_root) / "snapshots" / str(store_id)
+    if not snap_dir.is_dir():
+        return None
+    matches = sorted(snap_dir.glob(f"{camera_id}_*.png"), reverse=True)
+    if not matches:
+        return None
+    return f"/api/v1/media/snapshots/{matches[0].name}"
+
+
+@router.get("/live-status")
+def list_cameras_live_status(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[dict]:
+    """Store-scoped live camera preview status, active zones, and latest shelf states."""
+    settings = get_settings()
+    cams = db.execute(
+        select(Camera).where(Camera.store_id == user.store_id).order_by(Camera.created_at_utc)
+    ).scalars().all()
+    out: list[dict] = []
+    for cam in cams:
+        slot = live_preview_store.get(cam.id)
+        age = live_preview_store.get_age_sec(cam.id)
+        zones = db.execute(
+            select(Zone).where(Zone.camera_id == cam.id, Zone.store_id == user.store_id, Zone.is_active.is_(True))
+        ).scalars().all()
+        shelf_states: dict[str, str] = {}
+        zone_items: list[dict] = []
+        for z in zones:
+            st_val: str | None = None
+            if z.zone_type == "shelf":
+                latest_obs = db.execute(
+                    select(ShelfObservation.state)
+                    .where(ShelfObservation.zone_id == z.id)
+                    .order_by(desc(ShelfObservation.observed_at_utc))
+                    .limit(1)
+                ).scalar_one_or_none()
+                st_val = latest_obs or "unknown"
+                shelf_states[str(z.id)] = st_val
+            zone_items.append(
+                {
+                    "id": str(z.id),
+                    "name": z.name,
+                    "zone_type": z.zone_type,
+                    "polygon_norm": z.polygon_norm,
+                    "inward_vector": z.inward_vector,
+                    "shelf_state": st_val,
+                }
+            )
+        out.append(
+            {
+                "camera_id": str(cam.id),
+                "camera_name": cam.name,
+                "source_type": cam.source_type,
+                "status": "online" if slot is not None else cam.status,
+                "is_demo": cam.is_demo,
+                "is_live": slot is not None,
+                "frame_age_sec": round(age, 2) if age is not None else None,
+                "preview_fps": round(slot.fps, 2) if slot is not None else None,
+                "active_tracks": slot.active_tracks if slot is not None else 0,
+                "last_heartbeat_utc": (
+                    cam.last_heartbeat_utc.isoformat().replace("+00:00", "Z")
+                    if cam.last_heartbeat_utc
+                    else None
+                ),
+                "last_snapshot_url": _latest_snapshot_url(settings.media_root, user.store_id, cam.id),
+                "zones": zone_items,
+                "shelf_states": shelf_states,
+            }
+        )
+    return out
+
+
+@router.get("/{camera_id}/preview.jpg")
+def get_camera_preview_jpeg(
+    camera_id: UUID,
+    hud: bool = Query(default=True),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Return latest person-blurred preview JPEG from RAM (store-scoped, never persisted)."""
+    _get_store_camera(db, user.store_id, camera_id)
+    jpeg = live_preview_store.get_jpeg(camera_id, hud=hud)
+    if jpeg is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No live preview frame available")
+    return Response(
+        content=jpeg,
+        media_type="image/jpeg",
+        headers={
+            "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+            "Pragma": "no-cache",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.get("/{camera_id}/live.mjpeg")
+async def stream_camera_live_mjpeg(
+    camera_id: UUID,
+    request: Request,
+    hud: bool = Query(default=True),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> StreamingResponse:
+    """Stream person-blurred MJPEG preview frames from RAM (closes on disconnect or 15s TTL)."""
+    _get_store_camera(db, user.store_id, camera_id)
+    initial = live_preview_store.get(camera_id)
+    if initial is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No live preview frame available")
+
+    boundary = "shelfsenseframe"
+
+    async def _gen():
+        last_seq = 0
+        while True:
+            if await request.is_disconnected():
+                break
+            slot = live_preview_store.get(camera_id)
+            if slot is None:
+                break
+            if slot.seq != last_seq:
+                last_seq = slot.seq
+                payload = slot.hud_jpeg if hud else slot.clean_jpeg
+                header = (
+                    f"--{boundary}\r\n"
+                    "Content-Type: image/jpeg\r\n"
+                    f"Content-Length: {len(payload)}\r\n\r\n"
+                ).encode("ascii")
+                yield header + payload + b"\r\n"
+            await asyncio.sleep(0.12)
+
+    return StreamingResponse(
+        _gen(),
+        media_type=f"multipart/x-mixed-replace; boundary={boundary}",
+        headers={
+            "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+            "Pragma": "no-cache",
+            "X-Accel-Buffering": "no",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @router.get("", response_model=list[CameraOut])
@@ -221,6 +367,7 @@ def get_worker_camera_config(
             "dwell_stop_sec": float(store.dwell_stop_sec) if store else 3.0,
             "dwell_engaged_sec": float(store.dwell_engaged_sec) if store else 15.0,
             "save_blurred_alert_snapshots": bool(store.save_blurred_alert_snapshots) if store else True,
+            "store_timezone": store.timezone if store else "UTC",
         },
         "zones": [
             {

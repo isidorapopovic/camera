@@ -111,17 +111,11 @@ async function main() {
     await signIn(page, DEMO_EMAIL, DEMO_PASSWORD);
     await page.waitForTimeout(1800);
 
-    // 2. Overview — timezone badge, KPI cards & hatched Unknown gap bars
-    console.log("[2/8] Touring Overview (timezone badge & Unknown gaps)...");
-    await page.locator(".kpi-grid").waitFor({ state: "visible", timeout: 10000 });
-    await page.waitForTimeout(1800);
-    // Ensure hatched Unknown gap overlay is clearly visible
-    const hasUnknown = await page.locator(".unknown-legend").isVisible().catch(() => false);
-    if (!hasUnknown) {
-      await page.getByRole("button", { name: "Day", exact: true }).click().catch(() => {});
-      await page.waitForTimeout(1000);
-    }
-    const maxScrollOverview = await page.evaluate(() => Math.min(360, document.body.scrollHeight - window.innerHeight));
+    // 2. Overview — SYNTHETIC DEMO SIMULATION live camera wall, timezone badge & hatched Unknown gap bars
+    console.log("[2/8] Touring Overview (synthetic live camera feed, timezone badge & Unknown gaps)...");
+    await page.locator(".live-wall-panel").waitFor({ state: "visible", timeout: 10000 });
+    await page.waitForTimeout(2600);
+    const maxScrollOverview = await page.evaluate(() => Math.min(540, document.body.scrollHeight - window.innerHeight));
     await smoothScroll(page, Math.max(0, maxScrollOverview));
     await page.waitForTimeout(2200);
 
@@ -202,12 +196,34 @@ async function main() {
     await page.waitForTimeout(2500);
 
     // 7. Sign out & sign into Pilot Sandbox Store (is_demo = false)
-    console.log("[7/8] Signing out & logging into Pilot Sandbox Store...");
+    console.log("[7/9] Signing out & logging into Pilot Sandbox Store...");
     await page.getByRole("button", { name: "Sign out" }).click();
     await page.locator("#login-email").waitFor({ state: "visible", timeout: 10000 });
     await page.waitForTimeout(900);
     await signIn(page, SANDBOX_EMAIL, SANDBOX_PASSWORD);
-    await page.waitForTimeout(1600);
+
+    // Overview — LIVE blurred supermarket video stream + Live Inspector Modal + HUD toggle
+    console.log("[8/9] Showcasing LIVE blurred supermarket stream & Inspector Modal on Overview...");
+    await page.locator(".live-wall-panel").waitFor({ state: "visible", timeout: 10000 });
+    await page.locator(".badge-live").first().waitFor({ state: "visible", timeout: 15000 }).catch(() => {
+      console.warn("WARNING: LIVE badge did not appear within 15s on Sandbox Overview.");
+    });
+    await page.waitForTimeout(3200);
+    const expandBtn = page.getByRole("button", { name: /Inspect/i }).first();
+    if (await expandBtn.isVisible().catch(() => false)) {
+      await expandBtn.click();
+      await page.getByRole("dialog", { name: /Live camera inspector/i }).waitFor({ state: "visible", timeout: 10000 });
+      await page.waitForTimeout(2800);
+      const hudToggle = page.getByRole("dialog", { name: /Live camera inspector/i }).getByRole("button", { name: /HUD overlays: ON/i });
+      if (await hudToggle.isVisible().catch(() => false)) {
+        await hudToggle.click();
+        await page.waitForTimeout(1800);
+        await page.getByRole("dialog", { name: /Live camera inspector/i }).getByRole("button", { name: /HUD overlays: OFF/i }).click();
+        await page.waitForTimeout(1800);
+      }
+      await page.getByRole("dialog", { name: /Live camera inspector/i }).getByRole("button", { name: "Close" }).click();
+      await page.waitForTimeout(700);
+    }
 
     // Cameras and setup — person-blurred real video snapshot + [0..1] zones
     await clickNav(page, "^Cameras and setup");
@@ -221,12 +237,12 @@ async function main() {
       await captureBtn.click();
       await page.locator(".snapshot-meta").waitFor({ state: "visible", timeout: 15000 }).catch(() => {});
     }
-    await page.waitForTimeout(2600);
+    await page.waitForTimeout(2000);
     await smoothScroll(page, 180);
-    await page.waitForTimeout(1600);
+    await page.waitForTimeout(1200);
 
-    // 8. Shelves and alerts — live shelf_empty alert + blurred verification crop modal
-    console.log("[8/8] Touring Shelves and alerts (blurred alert verification crop)...");
+    // 9. Shelves and alerts — live shelf_empty alert + blurred verification crop modal
+    console.log("[9/9] Touring Shelves and alerts (blurred alert verification crop)...");
     await clickNav(page, "^Shelves and alerts");
     await page.locator(".shelf-card, .alert-row").first().waitFor({ state: "visible", timeout: 10000 });
     await page.waitForTimeout(2000);

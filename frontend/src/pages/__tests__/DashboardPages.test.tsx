@@ -14,8 +14,14 @@ describe("M5 Dashboard Pages", () => {
   it("OverviewPage renders Unknown gap indicator instead of 0 for offline buckets", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () =>
-        new Response(
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).includes("/api/v1/cameras/live-status")) {
+          return new Response(JSON.stringify([]), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        return new Response(
           JSON.stringify({
             from_date: "2026-12-28",
             to_date: "2026-12-29",
@@ -56,8 +62,8 @@ describe("M5 Dashboard Pages", () => {
             ],
           }),
           { status: 200 },
-        ),
-      ),
+        );
+      }),
     );
 
     render(<OverviewPage storeTimezone="Europe/Belgrade" />);
