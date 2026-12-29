@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
+import subprocess
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -46,6 +48,54 @@ DEFAULT_SANDBOX_ZONES: list[dict[str, Any]] = [
         "inward_vector": None,
     },
 ]
+
+
+def load_zones_config(path: Path) -> list[dict[str, Any]]:
+    """Load sandbox zone definitions from a JSON list or {'zones': [...]} wrapper."""
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    zones = raw.get("zones") if isinstance(raw, dict) else raw
+    if not isinstance(zones, list) or not zones:
+        raise ValueError(f"Zone config must be a non-empty list: {path}")
+    required = {"name", "zone_type", "polygon_norm"}
+    normalized: list[dict[str, Any]] = []
+    for item in zones:
+        if not isinstance(item, dict) or not required.issubset(item.keys()):
+            raise ValueError(f"Invalid zone entry in {path}: {item!r}")
+        normalized.append(
+            {
+                "name": str(item["name"]),
+                "zone_type": str(item["zone_type"]),
+                "polygon_norm": item["polygon_norm"],
+                "inward_vector": item.get("inward_vector"),
+            }
+        )
+    if not any(z["zone_type"] == "shelf" for z in normalized):
+        raise ValueError(f"Zone config must include at least one 'shelf' zone: {path}")
+    return normalized
+
+
+def _sync_alert_snapshots_to_docker(
+    container_name: str,
+    alert_snapshot_dir: Path,
+    store_id: str,
+) -> int:
+    src_dir = alert_snapshot_dir / store_id
+    if not src_dir.is_dir():
+        return 0
+    files = sorted(src_dir.glob("*.png"))
+    if not files:
+        return 0
+    dest_dir = f"/data/media/alerts/{store_id}"
+    subprocess.run(
+        ["docker", "exec", container_name, "mkdir", "-p", dest_dir],
+        check=True,
+    )
+    for png in files:
+        subprocess.run(
+            ["docker", "cp", str(png), f"{container_name}:{dest_dir}/{png.name}"],
+            check=True,
+        )
+    return len(files)
 
 
 def _load_dotenv(env_path: Path = Path(".env")) -> dict[str, str]:
@@ -310,6 +360,24 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--shelf-interval-sec", type=int, default=10)
     parser.add_argument("--min-duration-sec", type=float, default=45.0)
     parser.add_argument("--stockout-start-sec", type=float, default=15.0)
+    parser.add_argument("--zones-json", type=Path, default=None, help="Optional JSON file overriding sandbox zones")
+    parser.add_argument(
+        "--alert-snapshot-dir",
+        type=Path,
+        default=None,
+        help="Optional directory to write person-blurred alert verification crops",
+    )
+    parser.add_argument(
+        "--sync-docker-backend",
+        type=str,
+        default=None,
+        help="Optional Docker backend container name to copy blurred alert PNGs into /data/media/alerts/",
+    )
+    parser.add_argument(
+        "--clean-stale-cameras",
+        action="store_true",
+        help="Delete leftover 'Sandbox: _temp_sandbox_demo' camera from Pilot Sandbox Store before replay",
+    )
     parser.add_argument("--cleanup-demo-clip", action="store_true", help="Remove generated demo/stockout MP4s after replay")
     args = parser.parse_args(argv)
 
@@ -345,9 +413,11 @@ def main(argv: list[str] | None = None) -> int:
         if not src_clip.is_file():
             raise SystemExit(f"Clip not found: {src_clip}")
 
+    zone_specs = load_zones_config(args.zones_json) if args.zones_json is not None else DEFAULT_SANDBOX_ZONES
+
     stem = src_clip.stem
     stockout_clip = local_clips_dir / f"{stem}_simulated_stockout.mp4"
-    shelf_poly = next(z["polygon_norm"] for z in DEFAULT_SANDBOX_ZONES if z["zone_type"] == "shelf")
+    shelf_poly = next(z["polygon_norm"] for z in zone_specs if z["zone_type"] == "shelf")
     stockout_clip, full_ref_bgr, empty_ref_bgr = create_simulated_stockout_clip(
         src_clip,
         stockout_clip,
@@ -375,6 +445,13 @@ def main(argv: list[str] | None = None) -> int:
             cam_name = f"Sandbox: {stem}"
             source_ref = f"/app/local_clips/{stockout_clip.name}"
             cams = http.get("/api/v1/cameras").json()
+            if args.clean_stale_cameras:
+                for stale in cams:
+                    if stale["name"].startswith("Sandbox: _temp_"):
+                        r_del = http.delete(f"/api/v1/cameras/{stale['id']}")
+                        r_del.raise_for_status()
+                cams = http.get("/api/v1/cameras").json()
+
             existing_cam = next((c for c in cams if c["name"] == cam_name), None)
             if existing_cam is None:
                 r_cam = http.post(
@@ -406,13 +483,22 @@ def main(argv: list[str] | None = None) -> int:
             r_snap.raise_for_status()
             print(f"Snapshot captured (status={r_snap.status_code}, blurred_persons={r_snap.json()['blurred_person_count']})")
 
-            # Ensure zones exist
+            # Ensure zones exist and match configured normalized coordinates
             existing_zones = http.get(f"/api/v1/zones?camera_id={cam_id}").json()
             by_name = {z["name"]: z for z in existing_zones}
             zone_ids: dict[str, str] = {}
-            for spec in DEFAULT_SANDBOX_ZONES:
+            for spec in zone_specs:
                 if spec["name"] in by_name:
-                    zone_ids[spec["name"]] = by_name[spec["name"]]["id"]
+                    zid = by_name[spec["name"]]["id"]
+                    r_pz = http.patch(
+                        f"/api/v1/zones/{zid}",
+                        json={
+                            "polygon_norm": spec["polygon_norm"],
+                            "inward_vector": spec["inward_vector"],
+                        },
+                    )
+                    r_pz.raise_for_status()
+                    zone_ids[spec["name"]] = zid
                 else:
                     r_z = http.post(
                         "/api/v1/zones",
@@ -427,7 +513,8 @@ def main(argv: list[str] | None = None) -> int:
                     r_z.raise_for_status()
                     zone_ids[spec["name"]] = r_z.json()["id"]
 
-            shelf_zone_id = zone_ids["Shelf A"]
+            shelf_zone_name = next(z["name"] for z in zone_specs if z["zone_type"] == "shelf")
+            shelf_zone_id = zone_ids[shelf_zone_name]
 
             # Ensure sample SKU linked as primary on Shelf A
             products = http.get("/api/v1/products").json()
@@ -497,7 +584,7 @@ def main(argv: list[str] | None = None) -> int:
                         shelf_checker=ReferenceCompareV1(),
                         shelf_references=refs_bundle,
                         privacy_filter=PersonBlurFilter(),
-                        alert_snapshot_dir=None,
+                        alert_snapshot_dir=args.alert_snapshot_dir,
                     )
                     print(
                         f"Worker replay complete: fps={metrics.processing_fps:.2f} "
@@ -508,6 +595,14 @@ def main(argv: list[str] | None = None) -> int:
                     shipper.close()
                     event_buffer.close()
                     client.close()
+
+            if args.alert_snapshot_dir is not None and args.sync_docker_backend:
+                synced = _sync_alert_snapshots_to_docker(
+                    args.sync_docker_backend,
+                    args.alert_snapshot_dir,
+                    boot["store_id"],
+                )
+                print(f"Synced {synced} blurred alert snapshot(s) to {args.sync_docker_backend}:/data/media/alerts/{boot['store_id']}/")
 
             # 4. Verify Postgres rows & open alert via API
             verify = _bootstrap_store_and_verify(db_url=db_url, password=sandbox_password, camera_id=cam_id)

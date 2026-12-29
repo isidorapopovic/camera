@@ -17,6 +17,8 @@ models/
 # Local video footage & images (privacy guardrail)
 local_clips/*
 !local_clips/README.md
+recordings/
+*.webm
 *.mp4
 *.mkv
 *.avi

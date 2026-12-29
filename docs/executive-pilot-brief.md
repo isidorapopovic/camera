@@ -42,7 +42,7 @@ Retail managers routinely spot empty shelves too late and run discounts without 
 
 ## 3. Measured CPU Performance & Clip Validation Results (vs. Pending Store Targets)
 
-### Dev Host CPU Benchmark (Measured 2026-12-29)
+### Dev Host CPU Benchmark — Synthetic Frames (Measured 2026-12-29)
 Host: Windows 11, Intel 12 logical CPUs (`Family 6 Model 186`), `15.65 GB` RAM, `onnxruntime 1.32.0`, `CPUExecutionProvider` (no GPU), 30 synthetic `1280×720` frames via `python -m vision.benchmark`:
 
 | Model (Apache-2.0) | Input | Threads | P50 Latency | P95 Latency | Measured Throughput | Peak RAM |
@@ -52,14 +52,32 @@ Host: Windows 11, Intel 12 logical CPUs (`Family 6 Model 186`), `15.65 GB` RAM, 
 | `YOLOX-Tiny` (default) | 416×416 | 4 | `34.61 ms` | `42.61 ms` | **`28.54 FPS`** | `114.2 MB` |
 | `YOLOX-S` (baseline) | 640×640 | 4 | `123.60 ms` | `154.23 ms` | **`7.99 FPS`** | `164.3 MB` |
 
-At the default `6 FPS` person-analysis rate, `YOLOX-Tiny` uses modest RAM with ample single-stream CPU headroom. GPU acceleration (`CUDAExecutionProvider`) activates automatically if available.
+### Open Sample-Footage Technical Validation (`store-aisle-detection.mp4`, `CC-BY-4.0`)
+Source: `intel-iot-devkit/sample-videos` (`store-aisle-detection.mp4`, `720×404`, `59.94 FPS`, `3,921` frames, `65.42s`, `9.21 MB`, strictly gitignored in `local_clips/`). This validates real-pixel runtime speed and end-to-end event/alert plumbing — it is **distinct from physical in-store pilot accuracy**.
+
+| Model (Apache-2.0) | Input | Threads | P50 Latency | P95 Latency | Measured Throughput | Peak RAM |
+|---|---|---:|---:|---:|---:|---:|
+| `YOLOX-Tiny` (default) | 416×416 | 4 | `44.95 ms` | `49.35 ms` | **`22.82 FPS`** | `141.0 MB` |
+| `YOLOX-S` (baseline) | 640×640 | 4 | `171.25 ms` | `219.92 ms` | `5.81 FPS` | `194.3 MB` |
+
+**End-to-End Live Replay (`Pilot Sandbox Store`, `is_demo = false`, `YOLOX-Tiny` 4T @ `6 FPS` target + simulated stockout at `15s`):**
+
+| Replay Metric | Observed Result |
+|---|---|
+| Worker replay speed / latency / RSS | `17.78 FPS` · `44.4 ms` P50 · `280.3 MB` RSS · `0` pending buffer |
+| `visit_event` rows persisted | `8` (real walking shoppers crossing entrance line) |
+| `dwell_event` rows persisted | `6` (right-aisle stops & dwell) |
+| `shelf_observation` rows persisted | `7` (`full: 2`, `empty: 5`, unoccluded upper-right shelf) |
+| Alerts & blurred crops | `1` open `shelf_empty` alert · `5` blurred PNG crops synced (`HTTP 200`, `0` duplicates) |
+
+At the default `6 FPS` person-analysis rate, `YOLOX-Tiny` runs comfortably in real time on a single CPU stream. GPU acceleration (`CUDAExecutionProvider`) activates automatically if available.
 
 ### Technical Validation vs. In-Store Measurement Status
 
 | Validation Tier | Source / Scope | Status | What It Proves (and Does Not Prove) |
 |---|---|---|---|
 | **1. Dev-host synthetic CPU benchmark** | 30 in-memory `1280×720` frames | **MEASURED** | Proves runtime speed & memory (`28.54 FPS`, `114.2 MB` RSS) on dev CPU. Does **not** measure real-store accuracy or multi-camera capacity. |
-| **2. Stock-footage technical validation** | `local_clips/*.mp4` + `clip_prep` / `eval` | **PENDING CLIP** (`0` `.mp4` files in `local_clips/`) | Tooling is merged (`46d016d`). Dropping a clip into `local_clips/` enables ruler-grid prep, benchmark, and preliminary track/crossing verification. |
+| **2. Open sample-footage validation** | `store-aisle-detection.mp4` (`CC-BY-4.0`) + simulated stockout | **MEASURED (Sample Clip)** | Proves real-pixel inference (`22.82 FPS`), tracking, line crossing (`8`), dwell (`6`), blurred alert crops, and idempotent ingest (`0` dupes). Does **not** prove store accuracy. |
 | **3. Physical in-store pilot accuracy** | Consented store CCTV + hand-labelled `.gt.json` | **UNMEASURED** | Must measure Brief §12 goals on real angles before making accuracy or camera-count promises. |
 
 **Initial Pilot Evaluation Goals (Project Brief §12 — targets to measure, not guarantees):**

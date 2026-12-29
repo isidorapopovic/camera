@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
@@ -13,6 +14,7 @@ from vision.sandbox_replay import (
     DEFAULT_SANDBOX_ZONES,
     create_simulated_stockout_clip,
     generate_demo_store_clip,
+    load_zones_config,
 )
 from vision.shelf.reference_v1 import ReferenceCompareV1
 
@@ -128,3 +130,30 @@ def test_simulated_stockout_extends_short_clip_to_min_duration(tmp_path: Path) -
         assert shelf_diff > 20.0
     finally:
         cap.release()
+
+
+def test_load_zones_config_accepts_list_and_wrapped_dict(tmp_path: Path) -> None:
+    list_path = tmp_path / "zones_list.json"
+    list_path.write_text(json.dumps(DEFAULT_SANDBOX_ZONES), encoding="utf-8")
+    loaded_list = load_zones_config(list_path)
+    assert len(loaded_list) == 3
+    assert any(z["zone_type"] == "shelf" for z in loaded_list)
+
+    wrapped_path = tmp_path / "zones_wrapped.json"
+    wrapped_path.write_text(json.dumps({"zones": DEFAULT_SANDBOX_ZONES}), encoding="utf-8")
+    loaded_wrapped = load_zones_config(wrapped_path)
+    assert loaded_wrapped == loaded_list
+
+
+def test_load_zones_config_requires_shelf_zone(tmp_path: Path) -> None:
+    bad_path = tmp_path / "zones_bad.json"
+    bad_path.write_text(
+        json.dumps([z for z in DEFAULT_SANDBOX_ZONES if z["zone_type"] != "shelf"]),
+        encoding="utf-8",
+    )
+    try:
+        load_zones_config(bad_path)
+    except ValueError as exc:
+        assert "shelf" in str(exc).lower()
+    else:
+        raise AssertionError("Expected ValueError when shelf zone is missing")

@@ -72,4 +72,5 @@ ShelfSense requires permissive, commercially usable licences for **both source c
 | `typescript` | `/frontend` (dev) | Apache-2.0 | `5.9.3` | `Approved` | 2026-12-29 | Verified via `node_modules/*/package.json` |
 | `vite` | `/frontend` (dev) | MIT | `6.4.6` | `Approved` | 2026-12-29 | `@vitejs/plugin-react` `4.7.0` MIT |
 | `vitest` | `/frontend` (dev) | MIT | `3.2.7` | `Approved` | 2026-12-29 | `jsdom` `26.1.0` MIT, `@testing-library/*` MIT (dev-only advisories noted in `README.md`) |
+| `playwright-core` | `/frontend` (dev) | Apache-2.0 | `1.66.1` | `Approved` | 2026-12-29 | Headless Edge walkthrough recorder (`scripts/record_walkthrough.mjs`); dev-only, excluded from runtime bundle |
 | Built-in SVG charts (in-repo React + TS) | `/frontend` | MIT (in-repo) | N/A | `Approved` | 2026-12-29 | Zero-dependency responsive SVG trend charts & polygon heatmaps |
