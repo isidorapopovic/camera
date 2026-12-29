@@ -42,23 +42,27 @@ ShelfSense requires permissive, commercially usable licences for **both source c
 | `flatbuffers` | `/vision` (trans.) | Apache-2.0 | `26.12.11` | `Approved` | 2026-12-29 | Transitive dep of `onnxruntime` |
 | `protobuf` | `/vision` (trans.) | BSD-3-Clause | `7.37.1` | `Approved` | 2026-12-29 | Transitive dep of `onnxruntime` |
 | `pytest` | `/vision`, `/tests` | MIT | `9.2.0` | `Approved` | 2026-12-29 | Dev/test (`iniconfig` MIT, `pluggy` MIT, `colorama` BSD, `packaging` Apache-2.0/BSD-2-Clause, `Pygments` BSD-2-Clause) |
-| `fastapi` | `/backend` | MIT (expected) | TBD | `Planned — verify before install` | — | — |
-| `uvicorn` | `/backend` | BSD-3-Clause (expected) | TBD | `Planned — verify before install` | — | — |
-| `sqlalchemy` | `/backend` | MIT (expected) | TBD | `Planned — verify before install` | — | — |
-| `alembic` | `/backend` | MIT (expected) | TBD | `Planned — verify before install` | — | — |
-| `asyncpg` | `/backend` | Apache-2.0 (expected) | TBD | `Planned — verify before install` | — | Pure-permissive async Postgres driver (replaces LGPL `psycopg`) |
-| `pg8000` | `/backend` | BSD-3-Clause (expected) | TBD | `Planned — verify before install` | — | Pure-permissive sync Postgres driver for Alembic (zero LGPL) |
-| `argon2-cffi` | `/backend` | MIT (expected) | TBD | `Planned — verify before install` | — | Password hashing (`Argon2id`) |
+| `fastapi` | `/backend` | MIT | `0.170.1` | `Approved` | 2026-12-29 | Starlette `1.11.2` (BSD-3-Clause) |
+| `uvicorn` | `/backend` | BSD-3-Clause | `0.58.0` | `Approved` | 2026-12-29 | `click` BSD-3-Clause, `h11` MIT |
+| `sqlalchemy` | `/backend` | MIT | `2.1.10` | `Approved` | 2026-12-29 | Verified via wheel metadata |
+| `alembic` | `/backend` | MIT | `1.20.1` | `Approved` | 2026-12-29 | `Mako` MIT, `MarkupSafe` BSD-3-Clause |
+| `asyncpg` | `/backend` | Apache-2.0 | `0.32.0` | `Approved` | 2026-12-29 | Pure-permissive async Postgres driver (zero LGPL) |
+| `pg8000` | `/backend` | BSD-3-Clause | `1.31.8` | `Approved` | 2026-12-29 | Pure-permissive sync Postgres driver (`scramp` MIT-0, `asn1crypto` MIT) |
+| `pydantic-settings` | `/backend` | MIT | `2.16.4` | `Approved` | 2026-12-29 | `python-dotenv` BSD-3-Clause |
+| `argon2-cffi` | `/backend` | MIT | `25.1.0` | `Approved` | 2026-12-29 | Password hashing (`Argon2id`); `argon2-cffi-bindings` MIT, `cffi` MIT-0 |
+| `httpx` | `/backend` (dev) | BSD-3-Clause | `0.29.0` | `Approved` | 2026-12-29 | FastAPI test client (`certifi` MPL-2.0 CA bundle, `idna`/`httpcore` BSD-3-Clause) |
+| `pytest-asyncio` | `/backend` (dev) | Apache-2.0 | `1.5.0` | `Approved` | 2026-12-29 | Dev/test async plugin |
 | `pytest` | `/tests` | MIT | `9.2.0` | `Approved` | 2026-12-29 | Dev/test dependency |
 
 ## 3. Frontend & Infrastructure Dependencies
 
 | Component | Service | Licence | Version | Status | Verified Date | Notes |
 |---|---|---|---|---|---|---|
-| `postgresql` | `/deploy` | PostgreSQL License | TBD | `Planned — verify before install` | — | Container image |
-| `caddy` (or `nginx`) | `/deploy` | Apache-2.0 (Caddy) / BSD-2-Clause (Nginx) | TBD | `Planned — verify before install` | — | Local TLS reverse proxy |
-| `react` | `/frontend` | MIT (expected) | TBD | `Planned — verify before install` | — | — |
-| `typescript` | `/frontend` | Apache-2.0 (expected) | TBD | `Planned — verify before install` | — | — |
-| `vite` | `/frontend` | MIT (expected) | TBD | `Planned — verify before install` | — | Build tool |
+| `postgresql` | `/deploy` | PostgreSQL License | `16-alpine` | `Approved` | 2026-12-29 | Container image |
+| `caddy` (or `nginx`) | `/deploy` | Apache-2.0 (Caddy) / BSD-2-Clause (Nginx) | TBD | `Planned — verify before install` | — | Local TLS reverse proxy (M7) |
+| `react` / `react-dom` | `/frontend` | MIT | `19.3.1` | `Approved` | 2026-12-29 | Verified via `node_modules/*/package.json` |
+| `typescript` | `/frontend` | Apache-2.0 | `5.9.3` | `Approved` | 2026-12-29 | Verified via `node_modules/*/package.json` |
+| `vite` | `/frontend` | MIT | `6.4.6` | `Approved` | 2026-12-29 | `@vitejs/plugin-react` `4.7.0` MIT |
+| `vitest` | `/frontend` (dev) | MIT | `3.2.7` | `Approved` | 2026-12-29 | `jsdom` `26.1.0` MIT, `@testing-library/*` MIT |
 | `tailwindcss` (optional) | `/frontend` | MIT (expected) | TBD | `Planned — verify before install` | — | — |
 | Charting library (TBD) | `/frontend` | MIT / Apache-2.0 / BSD required | TBD | `TBD` | — | Select before Milestone 5 |
