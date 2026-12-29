@@ -1,0 +1,43 @@
+# External skills collection (not part of ShelfSense app)
+antigravity-skills/
+
+# Local Python / virtual environments
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Model weights & caches (never commit binary weights)
+models/
+*.onnx
+*.pth
+*.pt
+
+# Local video footage & images (privacy guardrail)
+local_clips/
+*.mp4
+*.mkv
+*.avi
+*.mov
+data/media/
+
+# Secrets & local env
+.env
+.env.*
+!.env.example
+
+# Local SQLite buffers & databases
+*.db
+*.sqlite
+*.sqlite3
+*.db-wal
+*.db-shm
+
+# Evaluation & scratch outputs
+eval_report*.json
+.superpowers/
+
+# Frontend build & deps
+node_modules/
+dist/
