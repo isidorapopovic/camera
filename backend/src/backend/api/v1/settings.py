@@ -7,13 +7,14 @@ from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.orm import Session
 
 from backend.auth.dependencies import get_current_user, require_role
 from backend.db.models import Store, User
 from backend.db.session import get_db
+from backend.services.audit import list_audit_logs, record_audit_event
 
 router = APIRouter(prefix="/settings", tags=["settings"])
 
@@ -57,7 +58,7 @@ class SettingsOut(BaseModel):
 class SettingsUpdateIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str | None = Field(default=None, min_length=1, max_length=120)
-    timezone: str | None = None
+    timezone: str | None = Field(default=None, max_length=64)
     event_retention_days: int | None = Field(default=None, ge=1, le=365)
     dwell_stop_sec: Decimal | None = Field(default=None, gt=Decimal("0"))
     dwell_engaged_sec: Decimal | None = Field(default=None, gt=Decimal("0"))
@@ -138,14 +139,42 @@ def update_settings_endpoint(
             detail="dwell_engaged_sec must be greater than or equal to dwell_stop_sec",
         )
 
-    for key, val in payload.model_dump(exclude_unset=True).items():
+    changed = payload.model_dump(exclude_unset=True)
+    for key, val in changed.items():
         if key == "name" and isinstance(val, str):
             val = val.strip()
         setattr(store, key, val)
 
+    record_audit_event(
+        db,
+        event_type="settings.updated",
+        store_id=user.store_id,
+        actor_user_id=user.id,
+        target_type="store",
+        target_id=store.id,
+        metadata={"fields": sorted(changed.keys())},
+        commit=False,
+    )
     db.commit()
     db.refresh(store)
     return _to_out(store)
+
+
+@router.get("/audit-logs")
+def get_audit_logs_endpoint(
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    event_type: str | None = Query(default=None, max_length=64),
+    user: User = Depends(require_role("owner")),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    return list_audit_logs(
+        db,
+        store_id=user.store_id,
+        limit=limit,
+        offset=offset,
+        event_type=event_type,
+    )
 
 
 @router.get("/shopper-notice", response_model=ShopperNoticeOut)

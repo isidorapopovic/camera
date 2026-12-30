@@ -49,11 +49,33 @@ class Settings(BaseSettings):
     demo_seed_staff_email: str = "staff@demo.shelfsense.local"
     demo_seed_staff_password: str = ""
 
+    app_env: str = "development"
+    enable_api_docs: bool = False
     app_version: str = "0.1.0"
 
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+
+_WEAK_SECRET_SUBSTRINGS = ("change_me", "dev-only", "secret", "placeholder", "example")
+
+
+def validate_startup_secrets(settings: Settings) -> None:
+    """Fail closed in production/pilot environments when core secrets are short or placeholders."""
+    if settings.app_env.strip().lower() not in {"production", "pilot"}:
+        return
+    for name, value in (
+        ("SESSION_SECRET", settings.session_secret),
+        ("INGEST_API_KEY", settings.ingest_api_key),
+    ):
+        cleaned = (value or "").strip()
+        low = cleaned.lower()
+        if len(cleaned) < 32 or any(tok in low for tok in _WEAK_SECRET_SUBSTRINGS):
+            raise RuntimeError(
+                f"Startup refused: {name} must be at least 32 characters and not contain weak placeholder text "
+                f"when APP_ENV={settings.app_env!r}."
+            )
 
 
 @lru_cache

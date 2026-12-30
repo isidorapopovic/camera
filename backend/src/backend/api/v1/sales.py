@@ -12,6 +12,7 @@ from backend.db.models import Store, User
 from backend.db.session import get_db
 from backend.schemas.sales import SalesComparisonOut, SalesDryRunOut, SalesImportBatchOut
 from backend.services.analytics_queries import query_sales_comparison
+from backend.services.audit import record_audit_event
 from backend.services.sales_import import list_sales_import_batches, process_sales_csv_import
 
 router = APIRouter(prefix="/sales", tags=["sales"])
@@ -66,5 +67,15 @@ async def upload_sales_csv(
         raw_bytes=raw_bytes,
         dry_run=dry_run,
     )
+    if not dry_run:
+        record_audit_event(
+            db,
+            event_type="sales.imported",
+            store_id=user.store_id,
+            actor_user_id=user.id,
+            target_type="sales_import_batch",
+            target_id=getattr(result, "id", None),
+            metadata={"filename": file.filename or "upload.csv", "imported_count": getattr(result, "imported_count", 0)},
+        )
     response.status_code = status.HTTP_200_OK if dry_run else status.HTTP_201_CREATED
     return result

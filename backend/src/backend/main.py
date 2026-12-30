@@ -22,12 +22,13 @@ from backend.api.v1 import (
     zones,
 )
 from backend.auth.security_middleware import OriginCsrfMiddleware, SecurityHeadersMiddleware
-from backend.config import get_settings
+from backend.config import get_settings, validate_startup_secrets
 from backend.logging import configure_logging, redact_secrets
 
 
 def create_app() -> FastAPI:
     settings = get_settings()
+    validate_startup_secrets(settings)
     secret_values = [
         settings.postgres_password,
         settings.session_secret,
@@ -37,7 +38,13 @@ def create_app() -> FastAPI:
     ]
     configure_logging(level=settings.log_level, secrets=secret_values)
 
-    app = FastAPI(title="ShelfSense API", version=settings.app_version)
+    app = FastAPI(
+        title="ShelfSense API",
+        version=settings.app_version,
+        docs_url="/docs" if settings.enable_api_docs else None,
+        redoc_url="/redoc" if settings.enable_api_docs else None,
+        openapi_url="/openapi.json" if settings.enable_api_docs else None,
+    )
 
     @app.exception_handler(RequestValidationError)
     async def sanitized_validation_handler(_request: Request, exc: RequestValidationError) -> JSONResponse:

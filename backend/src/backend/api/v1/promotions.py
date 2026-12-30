@@ -15,6 +15,7 @@ from backend.schemas.promotions import (
     PromoGenerateOut,
     PromotionSuggestionOut,
 )
+from backend.services.audit import record_audit_event
 from backend.services.promo_engine import (
     _serialize_suggestion,
     generate_suggestions,
@@ -75,6 +76,16 @@ def decide_promotion_suggestion(
     row.decided_by_user_id = user.id
     row.decided_at_utc = datetime.now(tz=timezone.utc)
     row.decision_note = payload.decision_note
+    record_audit_event(
+        db,
+        event_type="promotion.decided",
+        store_id=user.store_id,
+        actor_user_id=user.id,
+        target_type="promotion_suggestion",
+        target_id=row.id,
+        metadata={"action": payload.action, "status": row.status},
+        commit=False,
+    )
     db.commit()
     db.refresh(row)
     return _serialize_suggestion(db, row)

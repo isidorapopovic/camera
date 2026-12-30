@@ -14,6 +14,13 @@ _NO_STORE_PREFIXES = ("/api/v1/auth/", "/api/v1/media/", "/api/v1/alerts/stream"
 _LIVE_MEDIA_RE = re.compile(r"^/api/v1/cameras/[^/]+/(preview\.jpg|live\.mjpeg)$")
 _UPLOAD_CHUNK_BYTES = 64 * 1024
 
+STRICT_CSP = (
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; "
+    "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+)
+PERMISSIONS_POLICY = "camera=(), microphone=(), geolocation=(), payment=()"
+
 
 def _normalize_origin(raw: str) -> str:
     cleaned = raw.strip().rstrip("/").lower()
@@ -130,6 +137,8 @@ class SecurityHeadersMiddleware:
                 _set_header(b"x-content-type-options", b"nosniff")
                 _set_header(b"x-frame-options", b"DENY")
                 _set_header(b"referrer-policy", b"no-referrer")
+                _set_header(b"content-security-policy", STRICT_CSP.encode("ascii"))
+                _set_header(b"permissions-policy", PERMISSIONS_POLICY.encode("ascii"))
                 if force_no_store:
                     _set_header(b"cache-control", b"no-store, no-cache, must-revalidate, max-age=0")
                     _set_header(b"pragma", b"no-cache")

@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
@@ -14,6 +14,7 @@ from backend.auth.security import generate_session_token, hash_password, hash_se
 from backend.config import get_settings
 from backend.db.models import User, UserSession
 from backend.db.session import get_db
+from backend.services.audit import record_audit_event
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -36,8 +37,8 @@ def _is_https_request(request: Request, cookie_secure_flag: bool) -> bool:
 
 class LoginRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    email: str
-    password: str
+    email: str = Field(min_length=1, max_length=254)
+    password: str = Field(min_length=1, max_length=256)
 
 
 class UserOut(BaseModel):
@@ -67,6 +68,17 @@ def login(
         window_sec=settings.login_rate_limit_window_sec,
     )
     if retry_after is not None:
+        user_rl = db.execute(select(User).where(User.email == email_norm)).scalar_one_or_none()
+        record_audit_event(
+            db,
+            event_type="auth.login_rate_limited",
+            store_id=user_rl.store_id if user_rl else None,
+            actor_user_id=user_rl.id if user_rl else None,
+            ip_address=ip_addr,
+            target_type="user",
+            target_id=user_rl.id if user_rl else None,
+            metadata={"retry_after_sec": retry_after},
+        )
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Too many failed login attempts. Please try again later.",
@@ -81,6 +93,14 @@ def login(
             ip_key=ip_addr,
             window_sec=settings.login_rate_limit_window_sec,
         )
+        record_audit_event(
+            db,
+            event_type="auth.login_failed",
+            store_id=None,
+            ip_address=ip_addr,
+            target_type="user",
+            metadata={"reason": "unknown_email"},
+        )
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password")
 
     if not user.is_active or not verify_password(payload.password, user.password_hash):
@@ -88,6 +108,16 @@ def login(
             account_key=email_norm,
             ip_key=ip_addr,
             window_sec=settings.login_rate_limit_window_sec,
+        )
+        record_audit_event(
+            db,
+            event_type="auth.login_failed",
+            store_id=user.store_id,
+            actor_user_id=user.id,
+            ip_address=ip_addr,
+            target_type="user",
+            target_id=user.id,
+            metadata={"reason": "bad_credentials_or_inactive"},
         )
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password")
 
@@ -103,6 +133,16 @@ def login(
     )
     user.last_login_utc = now
     db.add(sess)
+    record_audit_event(
+        db,
+        event_type="auth.login_success",
+        store_id=user.store_id,
+        actor_user_id=user.id,
+        ip_address=ip_addr,
+        target_type="user",
+        target_id=user.id,
+        commit=False,
+    )
     db.commit()
 
     is_https = _is_https_request(request, settings.cookie_secure)
@@ -128,8 +168,21 @@ def logout(
     raw_token = request.cookies.get(settings.session_cookie_name)
     if raw_token:
         token_hash = hash_session_token(raw_token)
+        sess = db.execute(select(UserSession).where(UserSession.token_hash == token_hash)).scalar_one_or_none()
+        actor = db.get(User, sess.user_id) if sess is not None else None
         session_revocation_registry.revoke(token_hash)
         db.execute(delete(UserSession).where(UserSession.token_hash == token_hash))
+        if actor is not None:
+            record_audit_event(
+                db,
+                event_type="auth.logout",
+                store_id=actor.store_id,
+                actor_user_id=actor.id,
+                ip_address=_client_ip(request),
+                target_type="user",
+                target_id=actor.id,
+                commit=False,
+            )
         db.commit()
     is_https = _is_https_request(request, settings.cookie_secure)
     response.delete_cookie(

@@ -4,6 +4,7 @@ import hashlib
 import ipaddress
 import os
 import re
+import struct
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal, Protocol
@@ -25,6 +26,80 @@ _LOOPBACK_HOSTNAMES = frozenset({"localhost", "localhost.localdomain"})
 _INTERNAL_SERVICE_HOSTNAMES = frozenset({"postgres", "backend", "frontend", "caddy"})
 _WINDOWS_DRIVE_RE = re.compile(r"^[a-zA-Z]:")
 ALLOWED_MEDIA_BUCKETS = frozenset({"snapshots", "references", "alerts"})
+_PNG_SIG = b"\x89PNG\r\n\x1a\n"
+_JPEG_SOF_MARKERS = frozenset({
+    0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7,
+    0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF,
+})
+
+
+def _parse_jpeg_dimensions(data: bytes) -> tuple[int, int]:
+    """Parse JPEG SOF header width/height without decoding pixels."""
+    if len(data) < 4 or data[:2] != b"\xff\xd8":
+        raise ValueError("Invalid JPEG magic bytes")
+    i = 2
+    n = len(data)
+    while i < n:
+        if data[i] != 0xFF:
+            i += 1
+            continue
+        while i < n and data[i] == 0xFF:
+            i += 1
+        if i >= n:
+            break
+        marker = data[i]
+        i += 1
+        if marker in (0xD8, 0xD9) or (0xD0 <= marker <= 0xD7) or marker == 0x01:
+            continue
+        if marker == 0xDA:  # Start of Scan — no SOF seen
+            break
+        if i + 2 > n:
+            break
+        seg_len = struct.unpack(">H", data[i : i + 2])[0]
+        if seg_len < 2 or i + seg_len > n:
+            break
+        if marker in _JPEG_SOF_MARKERS:
+            if seg_len < 7 or i + 7 > n:
+                raise ValueError("Malformed JPEG SOF header")
+            height, width = struct.unpack(">HH", data[i + 3 : i + 7])
+            return width, height
+        i += seg_len
+    raise ValueError("JPEG header missing image dimensions")
+
+
+def validate_image_bytes(
+    raw: bytes,
+    *,
+    allowed_formats: set[str] | frozenset[str] = frozenset({"png", "jpeg"}),
+    max_width: int = 4096,
+    max_height: int = 4096,
+    max_pixels: int = 16_000_000,
+) -> tuple[str, int, int]:
+    """Verify PNG/JPEG magic bytes and header dimensions BEFORE full OpenCV decode (anti image-bomb)."""
+    if not raw:
+        raise ValueError("Empty image payload")
+
+    fmt: str
+    width: int
+    height: int
+    if raw[:8] == _PNG_SIG:
+        fmt = "png"
+        if len(raw) < 24 or raw[12:16] != b"IHDR":
+            raise ValueError("Malformed PNG header")
+        width, height = struct.unpack(">II", raw[16:24])
+    elif raw[:2] == b"\xff\xd8" and raw[-2:] == b"\xff\xd9":
+        fmt = "jpeg"
+        width, height = _parse_jpeg_dimensions(raw)
+    else:
+        raise ValueError("Unsupported or invalid image magic bytes; only PNG and JPEG are allowed")
+
+    if fmt not in allowed_formats:
+        raise ValueError(f"Disallowed image format: {fmt}")
+    if width <= 0 or height <= 0:
+        raise ValueError("Image dimensions must be positive")
+    if width > max_width or height > max_height or (width * height) > max_pixels:
+        raise ValueError(f"Image dimensions {width}x{height} exceed safety limit ({max_width}x{max_height}, {max_pixels} px)")
+    return fmt, width, height
 
 
 def _get_allowed_video_base_dir() -> Path:

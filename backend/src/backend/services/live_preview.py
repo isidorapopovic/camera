@@ -64,9 +64,14 @@ class LivePreviewStore:
             raise ValueError("Preview frame exceeds maximum allowed size")
         if not is_valid_jpeg(hud_jpeg):
             raise ValueError("Preview frame must be a valid JPEG image")
+        from backend.services.media import validate_image_bytes
+
+        validate_image_bytes(hud_jpeg, allowed_formats=frozenset({"jpeg"}))
         clean = clean_jpeg if clean_jpeg is not None else hud_jpeg
         if not is_valid_jpeg(clean):
             raise ValueError("Clean preview frame must be a valid JPEG image")
+        if clean is not hud_jpeg:
+            validate_image_bytes(clean, allowed_formats=frozenset({"jpeg"}))
 
         now_mono = self._clock()
         now_utc = datetime.now(tz=timezone.utc)
