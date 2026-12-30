@@ -22,6 +22,8 @@ _EMBEDDED_CREDS_RE = re.compile(r"://[^/\s:@]+:[^/\s@]+@")
 _ALLOWED_RTSP_SCHEMES = frozenset({"rtsp", "rtsps"})
 _BLOCKED_HOSTNAMES = frozenset({"metadata.google.internal", "metadata.internal"})
 _LOOPBACK_HOSTNAMES = frozenset({"localhost", "localhost.localdomain"})
+_INTERNAL_SERVICE_HOSTNAMES = frozenset({"postgres", "backend", "frontend", "caddy"})
+_WINDOWS_DRIVE_RE = re.compile(r"^[a-zA-Z]:")
 ALLOWED_MEDIA_BUCKETS = frozenset({"snapshots", "references", "alerts"})
 
 
@@ -52,6 +54,8 @@ def resolve_allowed_video_path(source_ref: str) -> Path:
         raise PermissionError("Hidden files/dotfiles are forbidden in file source_ref")
 
     raw_path = Path(cleaned)
+    if _WINDOWS_DRIVE_RE.match(cleaned) and not raw_path.resolve().is_relative_to(base_dir):
+        raise PermissionError("Camera file path must reside strictly inside ALLOWED_VIDEO_DIR")
     if raw_path.is_absolute():
         candidate = raw_path.resolve()
     else:
@@ -99,8 +103,8 @@ def validate_camera_source_ref(source_type: str, source_ref: str) -> str:
             raise ValueError("Cloud metadata hosts are forbidden in RTSP source_ref")
 
         allow_local = get_settings().allow_local_rtsp_hosts
-        if host in _LOOPBACK_HOSTNAMES and not allow_local:
-            raise ValueError("Loopback RTSP hosts are disabled unless ALLOW_LOCAL_RTSP_HOSTS=true")
+        if (host in _LOOPBACK_HOSTNAMES or host in _INTERNAL_SERVICE_HOSTNAMES) and not allow_local:
+            raise ValueError("Loopback and internal service RTSP hosts are disabled unless ALLOW_LOCAL_RTSP_HOSTS=true")
 
         try:
             ip = ipaddress.ip_address(host)

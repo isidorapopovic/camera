@@ -29,6 +29,11 @@ def _client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
+def _is_https_request(request: Request, cookie_secure_flag: bool) -> bool:
+    proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+    return bool(cookie_secure_flag or proto == "https" or request.url.scheme == "https")
+
+
 class LoginRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     email: str
@@ -100,12 +105,13 @@ def login(
     db.add(sess)
     db.commit()
 
+    is_https = _is_https_request(request, settings.cookie_secure)
     response.set_cookie(
         key=settings.session_cookie_name,
         value=raw_token,
         httponly=True,
         samesite="lax",
-        secure=settings.cookie_secure,
+        secure=is_https,
         max_age=settings.session_ttl_hours * 3600,
         path="/",
     )
@@ -125,12 +131,13 @@ def logout(
         session_revocation_registry.revoke(token_hash)
         db.execute(delete(UserSession).where(UserSession.token_hash == token_hash))
         db.commit()
+    is_https = _is_https_request(request, settings.cookie_secure)
     response.delete_cookie(
         key=settings.session_cookie_name,
         path="/",
         httponly=True,
         samesite="lax",
-        secure=settings.cookie_secure,
+        secure=is_https,
     )
     return {"ok": True}
 

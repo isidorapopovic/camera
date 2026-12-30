@@ -122,6 +122,13 @@ async function main() {
     // ------------------------------------------------------------------
     ctxA = await browser.newContext({ viewport: { width: 1280, height: 720 } });
     const tab1 = await ctxA.newPage();
+    const xssConsoleErrors = [];
+    tab1.on("console", (msg) => {
+      if (msg.type() !== "error") return;
+      const text = msg.text();
+      if (/Failed to load resource: the server responded with a status of 4(01|03|04|22|29)/i.test(text)) return;
+      xssConsoleErrors.push(text);
+    });
     tab1.on("dialog", async (d) => {
       xssDialogs.push(d.message());
       await d.dismiss();
@@ -193,7 +200,7 @@ async function main() {
       sessCookie ? `httpOnly=${sessCookie.httpOnly} sameSite=${sessCookie.sameSite} secure=${sessCookie.secure}` : "missing",
     );
 
-    // Optional Caddy TLS header check
+    // Optional Caddy TLS header & Secure cookie flag check
     const caddy = await probeCaddyTls(TLS_URL);
     if (caddy.reachable) {
       check(
@@ -204,6 +211,24 @@ async function main() {
           caddy.headers["referrer-policy"] === "no-referrer",
         `status=${caddy.status} nosniff=${caddy.headers["x-content-type-options"]} xfo=${caddy.headers["x-frame-options"]} ref=${caddy.headers["referrer-policy"]}`,
       );
+
+      const tlsCtx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1280, height: 720 } });
+      try {
+        const tlsPage = await tlsCtx.newPage();
+        await tlsPage.goto(TLS_URL, { waitUntil: "networkidle" });
+        await loginUi(tlsPage, OWNER_EMAIL, OWNER_PASSWORD);
+        const tlsCookies = await tlsCtx.cookies(TLS_URL);
+        const tlsSess = tlsCookies.find((c) => c.name === "shelfsense_session");
+        check(
+          results,
+          "cookies.tls_secure_flag_on_caddy_8443",
+          Boolean(tlsSess && tlsSess.httpOnly === true && (tlsSess.sameSite === "Lax" || tlsSess.sameSite === "Strict") && tlsSess.secure === true),
+          tlsSess ? `httpOnly=${tlsSess.httpOnly} sameSite=${tlsSess.sameSite} secure=${tlsSess.secure}` : "missing",
+        );
+        await tlsPage.getByRole("button", { name: "Sign out" }).click().catch(() => {});
+      } finally {
+        await tlsCtx.close();
+      }
     } else {
       check(results, "proxy.caddy_security_headers_skipped", true, `Caddy TLS not reachable at ${TLS_URL}`);
     }
@@ -230,7 +255,12 @@ async function main() {
       JSON.stringify(headerCheck),
     );
 
-    // Two-tab logout revocation
+    // Two-tab logout revocation (including live preview & SSE stream cutoff)
+    const demoCamId = await tab1.evaluate(async () => {
+      const r = await fetch("/api/v1/cameras", { credentials: "include" });
+      const data = await r.json();
+      return data[0]?.id || "";
+    });
     const nav1 = tab1.getByRole("navigation", { name: "Primary navigation" });
     await nav1.getByRole("button", { name: /^Shelves and alerts/i }).click();
     await tab1.waitForTimeout(400);
@@ -240,18 +270,22 @@ async function main() {
     await tab2.locator("#login-email").waitFor({ state: "visible", timeout: 10000 });
     await tab2.close();
 
-    // Tab 1 interaction must now receive 401 and redirect to login
-    const tab1FetchStatus = await tab1.evaluate(async () => {
-      const r = await fetch("/api/v1/auth/me", { credentials: "include" });
-      return r.status;
-    });
+    // Tab 1 interaction must now receive 401 on API, SSE, and live preview, and redirect to login
+    const revokedStatuses = await tab1.evaluate(async (cid) => {
+      const [me, sse, prev] = await Promise.all([
+        fetch("/api/v1/auth/me", { credentials: "include" }).then((r) => r.status),
+        fetch("/api/v1/alerts/stream", { credentials: "include" }).then((r) => r.status),
+        cid ? fetch(`/api/v1/cameras/${cid}/preview.jpg`, { credentials: "include" }).then((r) => r.status) : 401,
+      ]);
+      return { me, sse, prev };
+    }, demoCamId);
     await nav1.getByRole("button", { name: /^Overview/i }).click();
     await tab1.locator("#login-email").waitFor({ state: "visible", timeout: 10000 });
     check(
       results,
       "session.two_tab_logout_revokes_and_redirects",
-      tab1FetchStatus === 401,
-      `tab1 /auth/me status after tab2 logout=${tab1FetchStatus}`,
+      revokedStatuses.me === 401 && revokedStatuses.sse === 401 && revokedStatuses.prev === 401,
+      JSON.stringify(revokedStatuses),
     );
 
     // Sign back in for Suites 2, 3, 4
@@ -334,8 +368,8 @@ async function main() {
     check(
       results,
       "xss.stored_payloads_inert_across_all_7_pages",
-      xssVal === undefined && xssDialogs.length === 0 && camRenderedAsText,
-      `window.__xss=${String(xssVal)} dialogs=${xssDialogs.length} camCreated=${Boolean(createdCamId)}`,
+      xssVal === undefined && xssDialogs.length === 0 && xssConsoleErrors.length === 0 && camRenderedAsText,
+      `window.__xss=${String(xssVal)} dialogs=${xssDialogs.length} consoleErrors=${xssConsoleErrors.length} camCreated=${Boolean(createdCamId)}`,
     );
 
     // Mass assignment probe from browser session

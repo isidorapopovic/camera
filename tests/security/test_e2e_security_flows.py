@@ -249,10 +249,18 @@ def test_login_rate_limiting_and_uniform_401_errors(sec_env: dict) -> None:
             headers={"X-Forwarded-For": "203.0.113.20"},
         )
         assert r_ok.status_code == 200
-        # Cookie flags
+        # Cookie flags over HTTP vs HTTPS (X-Forwarded-Proto: https)
         set_cookie = r_ok.headers.get("set-cookie", "").lower()
         assert "httponly" in set_cookie
         assert "samesite=lax" in set_cookie
+
+        r_https = c.post(
+            "/api/v1/auth/login",
+            json={"email": sec_env["email"], "password": sec_env["password"]},
+            headers={"X-Forwarded-For": "203.0.113.21", "X-Forwarded-Proto": "https"},
+        )
+        assert r_https.status_code == 200
+        assert "secure" in r_https.headers.get("set-cookie", "").lower()
 
 
 def test_login_ip_spray_triggers_429(sec_env: dict) -> None:
@@ -294,6 +302,7 @@ def test_camera_source_ref_path_jail_and_ssrf_allowlist(sec_env: dict) -> None:
             "/app/.env",
             "../../etc/passwd",
             "..\\..\\windows\\win.ini",
+            "C:/Windows/win.ini",
             ".env",
             "file:///etc/passwd",
             "http://example.com/cam.mp4",
@@ -323,6 +332,9 @@ def test_camera_source_ref_path_jail_and_ssrf_allowlist(sec_env: dict) -> None:
             "rtsp://localhost:5432/stream",
             "rtsp://[::1]:554/stream",
             "rtsp://0.0.0.0:554/stream",
+            "rtsp://postgres:5432/stream",
+            "rtsp://backend:8000/api/v1/health",
+            "rtsp://frontend:5173/stream",
             "rtsp://user:SuperSecretPass@192.168.1.20:554/stream",
         ]
         for ref in bad_rtsp_refs:
@@ -489,3 +501,5 @@ def test_upload_size_caps_return_413_and_logout_revokes_session(sec_env: dict) -
             assert stale.get("/api/v1/auth/me").status_code == 401
             assert stale.get(sec_env["snap_url"]).status_code == 401
             assert stale.get("/api/v1/alerts/stream").status_code == 401
+            assert stale.get(f"/api/v1/cameras/{sec_env['cam_id']}/preview.jpg").status_code == 401
+            assert stale.get(f"/api/v1/cameras/{sec_env['cam_id']}/live.mjpeg").status_code == 401

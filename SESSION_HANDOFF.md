@@ -98,7 +98,9 @@ docker compose -f deploy/docker-compose.yml --env-file .env up -d --build
 6. **Verified on `feat/security-e2e-suite`:**
    - `pytest vision/tests -v`: `75 passed in 28.16s`
    - `pytest backend/tests tests/integration -v`: `96 passed, 14 warnings in 370.04s`
-   - `pytest tests/security -v`: `15 passed, 33 warnings in 117.70s` (includes 7 new tests in `test_e2e_security_flows.py`)
+   - `pytest tests/security -v`: `15 passed, 33 warnings in 37.99s` (includes 7 tests in `test_e2e_security_flows.py`, plus `X-Forwarded-Proto: https` → `Secure` cookie, Windows drive path & internal Docker service SSRF blocks, and revoked cookie `401` on `/preview.jpg` & `/live.mjpeg`)
    - `npm --prefix frontend test -- --run` & `vite build`: `6 files / 21 passed`, exit `0`
-   - `node scripts/security_e2e.mjs`: `PASS (10/10)` against live HTTP `:5173` + Caddy TLS `:8443`
-   - `node scripts/ui_chaos_audit.mjs --seed 42 --actions 200`: `PASS` (`137.8s`, `1316` `2xx`, `120` `3xx`, `30` `4xx`, `pageErrors=0`, `consoleErrors=0`, `http5xx=0`, `leakedTraces=0`, `staffSaveHidden=true`)
+   - `node scripts/security_e2e.mjs`: `PASS (11/11)` against live HTTP `:5173` + Caddy TLS `:8443` (verified `cookies.tls_secure_flag_on_caddy_8443` `httpOnly=true sameSite=Lax secure=true`, single-value Caddy headers, `two_tab_logout` `{"me":401,"sse":401,"prev":401}`, stored XSS inert with `dialogs=0 consoleErrors=0`, mass assignment `422`, cross-tenant `404`, and CSRF `403`)
+   - `node scripts/ui_chaos_audit.mjs --seed 42 --actions 200`: `PASS` (`59.6s`, `1363` `2xx`, `90` `3xx`, `31` `4xx`, `pageErrors=0`, `consoleErrors=0`, `http5xx=0`, `leakedTraces=0`, `staffSaveHidden=true`)
+   - Remote release gate: GitHub Actions run `52786475826` passed **4/4** on `main` (`aedf7ec`), annotated tag **`v0.2.0-live-wall-ci`** pushed to `origin`.
+   - Config hardening note: local `.env` aligned to `.env.example` (`CORS_ORIGINS=http://localhost:5173,https://localhost:8443`) after `security_e2e.mjs` caught `403` on Caddy `:8443` login.

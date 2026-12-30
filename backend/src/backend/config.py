@@ -3,6 +3,7 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -31,7 +32,10 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     cors_origins: str = "http://localhost:5173,https://localhost:8443"
 
-    login_rate_limit_max_attempts: int = 8
+    login_rate_limit_max_attempts: int = Field(
+        default=8,
+        validation_alias=AliasChoices("LOGIN_RATE_LIMIT_MAX_ATTEMPTS", "AUTH_LOGIN_MAX_ATTEMPTS"),
+    )
     login_rate_limit_ip_max_attempts: int = 24
     login_rate_limit_window_sec: int = 60
 
