@@ -1,6 +1,6 @@
 # ShelfSense — Executive Technical & Pilot Readiness Brief
 
-**Version:** `v0.3.0-security-e2e` (`main`)  
+**Version:** `v0.4.0-defense-in-depth` (`main`)  
 **Date:** 2026-12-30  
 **Audience:** Store Owner / Business Decision-Maker / Business Mentor  
 **Status:** Software-ready for a controlled single-store pilot (pending legal review & physical CCTV validation)
@@ -21,7 +21,7 @@ Retail managers routinely spot empty shelves too late and run discounts without 
 
 **Why single-PC local deployment matters:** Video decoding, AI detection, database storage, and the dashboard run via Docker Compose on **one computer inside the store**. No video leaves the building, which eliminates cloud video ingress and storage fees, avoids internet bandwidth bottlenecks, and keeps buffering events locally in SQLite WAL if the API or network restarts.
 
-**Verified software baseline on `main`:** `75/75` vision tests, `111/111` backend, integration & security tests, `21/21` frontend tests, `0` runtime npm vulnerabilities, `11/11` Playwright Browser Security E2E checks (incl. Caddy `:8443` `Secure` cookies), `200`-action Playwright UI chaos audit (`PASS`: `0` page/console errors, `0` HTTP `5xx`), clean `vite build`, validated Docker Compose config, and `5/5` GitHub Actions CI jobs.
+**Verified software baseline on `main`:** `75/75` vision tests, `123/123` backend, integration & security tests (`97` + `26`), `21/21` frontend tests (`219` total), `0` `pip-audit` Python CVEs, `0` runtime npm vulnerabilities, `15/15` Playwright Browser Security E2E checks (`0` CSP violations, Caddy `:8443` HSTS + `Secure` cookies, `/docs`/`/redoc`/`/openapi.json` `404`), `200`-action Playwright UI chaos audit (`PASS`: `0` page/console errors, `0` HTTP `5xx`), clean `vite build`, validated Docker Compose config, and `5/5` GitHub Actions CI jobs.
 
 ---
 
@@ -36,11 +36,12 @@ Retail managers routinely spot empty shelves too late and run discounts without 
 - **RAM-only live blurred previews:** Overview previews keep at most 1 JPEG per camera in backend RAM (`maxsize=1`, `15s` TTL, zero bytes written to disk or PostgreSQL). `PersonBlurFilter` runs irreversibly *before* HUD overlays are drawn and cannot be disabled from the UI.
 - **Automated security matrix & 5-job CI gate:** A dynamic **7-actor / 51-route auth & cross-tenant isolation matrix**, fuzz/traversal/formula-injection/oversized-JPEG tests, and atomic row-locking (`.with_for_update()` returning `[200, 409]` on concurrent alert/promo triage) run in a **5-job GitHub Actions CI pipeline** (`license-and-hygiene`, `vision-tests`, `backend-and-security-tests`, `frontend-and-compose`, `browser-security-e2e`).
 - **Browser-to-Postgres E2E security controls:** Enforces sliding-window login `429` throttling (`Retry-After`) + uniform `401` responses, `ALLOWED_VIDEO_DIR` & RTSP SSRF path/scheme jails (blocking metadata, Windows drives & internal services), pure-ASGI `Origin`/`Referer` CSRF rejection (`403`), `extra="forbid"` mass-assignment guards, chunked `413` upload/stream caps, multi-tab logout SSE/MJPEG revocation (`401`), single-value Caddy+FastAPI security headers (`defer`), and `HttpOnly` + `SameSite=Lax` + `Secure` cookies over Caddy `:8443`.
+- **Defense-in-depth store-appliance hardening (`v0.4.0`):** Hides OpenAPI/Swagger (`ENABLE_API_DOCS=false` → `404`), fails closed on weak/placeholder secrets when `APP_ENV=production|pilot`, enforces strict `script-src 'self'` CSP + `Permissions-Policy` + HSTS (production static `vite preview` bundle, `0` CSP violations), blocks PNG/JPEG header pixel bombs (`<= 4096×4096`, `<= 16 MP`) prior to `cv2.imdecode`, records scrubbed admin/auth actions in `0003_security_audit_log` (owner-only read API), and runs non-root (`USER shelfsense` `10001` / `USER node`) `read_only: true` + `cap_drop: ["ALL"]` containers with `no-new-privileges:true`, memory/PID limits, and loopback-only DB/API ports.
 - **Legal review gate:** A printable entrance signage template (`deploy/shopper-notice-template.md`) carries a mandatory **"TEMPLATE — LEGAL REVIEW REQUIRED BEFORE STORE USE"** banner and requires qualified legal counsel sign-off before live use.
 
 ### Commercial IP & Licence Audit (`LICENSES.md`)
 - **Permissive commercial stack only:** Core Python packages, React/TypeScript frontend, database drivers (`pg8000` BSD-3-Clause, `asyncpg` Apache-2.0 — zero LGPL `psycopg`), container images (`postgres:16-alpine`, `python:3.13-slim`, `node:22-alpine`, `caddy:2-alpine`), and AI models (`Megvii YOLOX-S` & `YOLOX-Tiny` Apache-2.0, in-repo `ByteTrack` MIT) use permissive licences. Standard `ultralytics` (`AGPL-3.0`) is blocked and verified absent by automated tests.
-- **Optional walkthrough tooling & dependency hygiene:** Local demo recording uses `playwright-core` (`Apache-2.0`, dev-only) and optional narration uses `gTTS` (`MIT`, isolated via `uv run`). `certifi` (`MPL-2.0`, unmodified Mozilla CA bundle pulled transitively by `httpx`) is documented explicitly. Frontend runtime bundle (`npm audit --omit=dev`) has **`0 vulnerabilities`** (`5` dev-only advisories exist in `vitest`/`jsdom` test tooling and do not ship in the built app).
+- **Optional walkthrough tooling & CVE audit:** Local demo recording uses `playwright-core` (`Apache-2.0`, dev-only) and optional narration uses `gTTS` (`MIT`, isolated via `uv run`). `certifi` (`MPL-2.0`, unmodified Mozilla CA bundle pulled transitively by `httpx`) is documented explicitly. Both `uvx pip-audit` (Python) and `npm audit --omit=dev` (frontend runtime bundle) report **`0` known vulnerabilities** (`5` dev-only advisories exist in `vitest`/`jsdom` test tooling and do not ship in the built app).
 
 ---
 

@@ -1,6 +1,7 @@
-# ShelfSense — Release Handoff (`v0.3.0-security-e2e`)
+# ShelfSense — Release Handoff (`v0.4.0-defense-in-depth`)
 
-> **Release Status:** **ALL 8 MILESTONES (M0–M7), LIVE CAMERA WALL, EN/SR DEMO NARRATION, 5-JOB CI, AND BROWSER-TO-POSTGRES E2E SECURITY HARDENING ARE READY FOR `v0.3.0-security-e2e`.**  
+> **Release Status:** **ALL 8 MILESTONES (M0–M7), LIVE CAMERA WALL, EN/SR DEMO NARRATION, 5-JOB CI, BROWSER-TO-POSTGRES E2E SECURITY, AND DEFENSE-IN-DEPTH STORE-APPLIANCE HARDENING ARE READY FOR `v0.4.0-defense-in-depth`.**  
+> Verified baseline: **`219`** unit/integration/security tests (`75` vision + `123` backend/integration/security + `21` frontend), **`15/15`** Playwright Browser Security E2E checks (`0` CSP violations), **`200`-action** UI chaos audit (`PASS`, `0/0/0`), **`0`** `pip-audit` Python CVEs, and **`0`** runtime `npm audit` vulnerabilities.  
 > ShelfSense is **software-ready for a single-store pilot**. Live-store deployment remains gated on physical store validation (`PILOT_CHECKLIST.md`) and qualified legal counsel sign-off on `deploy/shopper-notice-template.md`.
 
 ---

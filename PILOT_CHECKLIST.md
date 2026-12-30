@@ -1,22 +1,25 @@
 # ShelfSense — Store Pilot Preflight Checklist
 
-**Release / Milestone:** M0–M7 MVP Pilot Readiness  
-**Date:** 2026-12-29 | **Reviewer:** _[Owner Name]_ | **Legal Sign-Off:** _[Counsel Name / Pending]_
+**Release / Milestone:** `v0.4.0-defense-in-depth` (M0–M7 + Live Wall + E2E Security + Defense-in-Depth)  
+**Date:** 2026-12-30 | **Reviewer:** _[Owner Name]_ | **Legal Sign-Off:** _[Counsel Name / Pending]_
 
-> **Honest Status Notice:** Software, automated privacy audits, retention purge, local TLS proxy, and synthetic benchmarks are verified. Physical on-site CCTV validation, real-store accuracy measurements, and legal counsel review of shopper signage remain **PENDING** prior to live-store go-live.
+> **Honest Status Notice:** Software, automated privacy/security audits, `pip-audit`, retention purge, hardened read-only non-root containers, local TLS proxy, and synthetic benchmarks are verified. Physical on-site CCTV validation, real-store accuracy measurements, and legal counsel review of shopper signage remain **PENDING** prior to live-store go-live.
 
 ---
 
 ## 1. Pre-Pilot Software, Security & Licence Gates
 
-- [x] Full `vision` unit/contract test suite passing (`pytest vision/tests -v`)
-- [x] Full `backend` + `tests/integration` suite passing (including offline recovery, alert hysteresis, demo promotions, and privacy audit)
-- [x] Frontend Vitest suite and production `vite build` passing
-- [x] `npm --prefix frontend audit --omit=dev` reports **`0 vulnerabilities`** (5 dev-only advisories in `vitest`/`jsdom` documented in `README.md`)
+- [x] Full `vision` unit/contract test suite passing (`pytest vision/tests -v` — `75 passed`)
+- [x] Full `backend` + `tests/integration` + `tests/security` suite passing (`123 passed`: `97` backend/integration + `26` security including offline recovery, alert hysteresis, demo promotions, 7-actor/52-route matrix, and defense-in-depth checks)
+- [x] Frontend Vitest suite (`21 passed`) and production `vite build` passing
+- [x] `uvx pip-audit` reports **`0` known Python CVEs** and `npm --prefix frontend audit --omit=dev` reports **`0 vulnerabilities`** (5 dev-only advisories in `vitest`/`jsdom` documented in `README.md`)
 - [x] `LICENSES.md` complete across Python, JS, ONNX weights, and Docker images (zero `AGPL`/`GPL`/`LGPL`/`ultralytics`)
-- [x] `tests/integration/test_m7_privacy_audit.py` passing (zero tracked `.env`/`.mp4`/`.onnx`/`.db`, zero plaintext RTSP creds, mandatory blur coverage, all non-public routes authenticated)
-- [ ] Replace every `CHANGE_ME` secret in store host `.env` (`POSTGRES_PASSWORD`, `SESSION_SECRET`, `INGEST_API_KEY`, per-camera `CAM_*_CREDS`)
-- [ ] Set `COOKIE_SECURE=true` and `CORS_ORIGINS=https://<store-host>:8443` in store `.env` when running Caddy TLS
+- [x] `tests/integration/test_m7_privacy_audit.py` and `node scripts/security_e2e.mjs` passing (**`15/15`**, `0` CSP violations, `/docs`/`/redoc`/`/openapi.json` `404` on `:8443`, `audit.owner_reads_events`, `HSTS` & `Secure` cookies)
+- [x] Container runtime hardening verified (`USER shelfsense` UID/GID `10001`, `USER node`, `no-new-privileges:true`, `cap_drop: ["ALL"]`, `read_only: true` rootfs with bounded `/tmp` tmpfs, `mem_limit`/`pids_limit`, loopback-only DB/API ports)
+- [ ] Replace every `CHANGE_ME` secret in store host `.env` (`POSTGRES_PASSWORD`, `SESSION_SECRET`, `INGEST_API_KEY`, per-camera `CAM_*_CREDS`) — `APP_ENV=pilot` fails closed on weak/placeholder secrets
+- [ ] Set `APP_ENV=pilot`, `ENABLE_API_DOCS=false`, `COOKIE_SECURE=true`, and `CORS_ORIGINS=https://<store-host>:8443` in store `.env` when running Caddy TLS
+- [ ] On existing hosts upgrading from legacy root-owned Docker volumes, run one-time `chown -R 10001:10001 /data/media /data/buffer` (or inside container volume) before starting non-root `backend`/`vision`
+- [ ] Verify owner-only `GET /api/v1/settings/audit-logs` captures login, settings, camera, sales import, and promotion decision events on the store host
 
 ## 2. Legal, Privacy & Signage Gate (REQUIRED BEFORE REAL USE)
 
