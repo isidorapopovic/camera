@@ -2,12 +2,16 @@ services:
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1g
+    pids_limit: 256
     environment:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - pg_data:/var/lib/postgresql/data
     healthcheck:
@@ -21,6 +25,10 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.backend
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1536m
+    pids_limit: 256
     env_file:
       - ../.env
     environment:
@@ -30,7 +38,7 @@ services:
       VISION_MODEL_PATH: ${VISION_MODEL_PATH:-/app/models/yolox_tiny.onnx}
       VISION_INTRA_OP_THREADS: ${VISION_INTRA_OP_THREADS:-4}
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     volumes:
       - media_data:/data/media
       - ../models:/app/models:ro
@@ -57,10 +65,14 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.frontend
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    pids_limit: 256
     environment:
       VITE_API_PROXY_TARGET: http://backend:8000
     ports:
-      - "5173:5173"
+      - "127.0.0.1:5173:5173"
     depends_on:
       backend:
         condition: service_healthy
@@ -69,6 +81,10 @@ services:
     profiles: ["tls"]
     image: caddy:2-alpine
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    pids_limit: 128
     environment:
       SHELFSENSE_DOMAIN: ${SHELFSENSE_DOMAIN:-localhost}
     ports:
@@ -88,6 +104,10 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile.vision
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 2g
+    pids_limit: 256
     env_file:
       - ../.env
     environment:
@@ -122,6 +142,10 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.backend
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    pids_limit: 128
     env_file:
       - ../.env
     environment:

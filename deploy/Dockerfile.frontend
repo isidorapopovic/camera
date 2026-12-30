@@ -6,6 +6,9 @@ COPY frontend/package.json ./
 RUN npm install
 
 COPY frontend ./
+RUN chown -R node:node /app/frontend
+
+USER node
 
 EXPOSE 5173
 
