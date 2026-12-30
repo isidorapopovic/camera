@@ -1,5 +1,5 @@
 import { type FormEvent, useState } from "react";
-import { api, type UserProfile } from "../api/client";
+import { api, ApiError, type UserProfile } from "../api/client";
 
 interface LoginPageProps {
   onSuccess: (user: UserProfile) => void;
@@ -18,8 +18,12 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
     try {
       const user = await api.login(email.trim(), password);
       onSuccess(user);
-    } catch {
-      setError("Invalid email or password. Check your credentials and try again.");
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 429) {
+        setError("Too many failed login attempts. Please wait a minute before trying again.");
+      } else {
+        setError("Invalid email or password. Check your credentials and try again.");
+      }
     } finally {
       setSubmitting(false);
     }

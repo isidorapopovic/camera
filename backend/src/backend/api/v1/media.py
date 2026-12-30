@@ -22,4 +22,12 @@ def get_store_media(
         path = resolve_store_media_path(settings.media_root, bucket, user.store_id, filename)
     except (ValueError, FileNotFoundError) as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Media not found") from exc
-    return FileResponse(path, media_type="image/png", headers={"Cache-Control": "private, max-age=60"})
+    return FileResponse(
+        path,
+        media_type="image/png",
+        headers={
+            "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+            "Pragma": "no-cache",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )

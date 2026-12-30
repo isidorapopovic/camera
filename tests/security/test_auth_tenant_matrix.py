@@ -141,6 +141,10 @@ def _setup_test_db() -> str:
     url = f"postgresql+pg8000://{user}:{pwd}@{host}:{port}/shelfsense_test"
     os.environ["DATABASE_URL"] = url
     os.environ["ASYNC_DATABASE_URL"] = f"postgresql+asyncpg://{user}:{pwd}@{host}:{port}/shelfsense_test"
+    from backend.auth.rate_limit import login_rate_limiter, session_revocation_registry
+
+    login_rate_limiter.reset()
+    session_revocation_registry.reset()
     get_settings.cache_clear()
     get_engine.cache_clear()
 
@@ -171,6 +175,10 @@ def matrix_env(tmp_path: Path, monkeypatch):
     media_root = tmp_path / "media"
     media_root.mkdir()
     monkeypatch.setenv("MEDIA_ROOT", str(media_root))
+    from backend.auth.rate_limit import login_rate_limiter, session_revocation_registry
+
+    login_rate_limiter.reset()
+    session_revocation_registry.reset()
     get_settings.cache_clear()
 
     engine = create_engine(url, future=True)

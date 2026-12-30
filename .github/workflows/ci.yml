@@ -228,3 +228,83 @@ jobs:
           cp .env.example .env
           docker compose -f deploy/docker-compose.yml --env-file .env --profile tls --profile vision --profile retention config --quiet
           rm -f .env
+
+  browser-security-e2e:
+    name: Browser Security E2E (Playwright)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: shelfsense
+          POSTGRES_USER: shelfsense
+          POSTGRES_PASSWORD: ci_test_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U shelfsense -d shelfsense"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      POSTGRES_HOST: 127.0.0.1
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: shelfsense
+      POSTGRES_USER: shelfsense
+      POSTGRES_PASSWORD: ci_test_password
+      DATABASE_URL: postgresql+pg8000://shelfsense:ci_test_password@127.0.0.1:5432/shelfsense
+      ASYNC_DATABASE_URL: postgresql+asyncpg://shelfsense:ci_test_password@127.0.0.1:5432/shelfsense
+      SESSION_SECRET: ci_test_session_secret_32_bytes_minimum
+      INGEST_API_KEY: ci_test_ingest_api_key_value
+      MEDIA_ROOT: /tmp/shelfsense_ci_e2e_media
+      ALLOWED_VIDEO_DIR: /tmp/shelfsense_ci_clips
+      CORS_ORIGINS: http://localhost:5173,http://127.0.0.1:5173
+      LOGIN_RATE_LIMIT_MAX_ATTEMPTS: "8"
+      DEMO_SEED_OWNER_EMAIL: owner@demo.shelfsense.local
+      DEMO_SEED_OWNER_PASSWORD: ci_demo_owner_password
+      DEMO_SEED_STAFF_EMAIL: staff@demo.shelfsense.local
+      DEMO_SEED_STAFF_PASSWORD: ci_demo_staff_password
+      PILOT_SANDBOX_OWNER_PASSWORD: ci_sandbox_owner_password
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install Python, Node & Playwright Chromium
+        run: |
+          mkdir -p "$MEDIA_ROOT" "$ALLOWED_VIDEO_DIR"
+          uv venv .venv
+          uv pip install --python .venv/bin/python ./vision ./backend
+          npm --prefix frontend ci
+          npx --prefix frontend playwright-core install --with-deps chromium
+
+      - name: Migrate, seed Demo store, start backend & frontend, run security_e2e.mjs
+        run: |
+          (cd backend && ../.venv/bin/alembic -c alembic.ini upgrade head)
+          .venv/bin/python -m backend.services.demo_seed
+          .venv/bin/uvicorn backend.main:app --host 127.0.0.1 --port 8000 > /tmp/uvicorn.log 2>&1 &
+          BACK_PID=$!
+          VITE_API_PROXY_TARGET=http://127.0.0.1:8000 npm --prefix frontend run dev -- --host 127.0.0.1 --port 5173 > /tmp/vite.log 2>&1 &
+          FRONT_PID=$!
+          trap 'kill $BACK_PID $FRONT_PID 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8000/api/v1/health > /dev/null && curl -sf http://127.0.0.1:5173 > /dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          SHELFSENSE_URL=http://localhost:5173 PLAYWRIGHT_CHANNEL="" node scripts/security_e2e.mjs

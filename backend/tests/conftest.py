@@ -102,6 +102,10 @@ def db_session(db_engine: Engine) -> Generator[Session, None, None]:
 @pytest.fixture()
 def clean_db(db_engine: Engine) -> Generator[Session, None, None]:
     """Truncates all application tables before yielding a fresh session."""
+    from backend.auth.rate_limit import login_rate_limiter, session_revocation_registry
+
+    login_rate_limiter.reset()
+    session_revocation_registry.reset()
     table_names = [
         "user_session",
         "promotion_suggestion",

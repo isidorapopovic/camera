@@ -6,6 +6,8 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, Up
 from sqlalchemy.orm import Session
 
 from backend.auth.dependencies import get_current_user, require_role
+from backend.auth.security_middleware import read_upload_bounded
+from backend.config import get_settings
 from backend.db.models import Store, User
 from backend.db.session import get_db
 from backend.schemas.sales import SalesComparisonOut, SalesDryRunOut, SalesImportBatchOut
@@ -54,7 +56,8 @@ async def upload_sales_csv(
     store = db.get(Store, user.store_id)
     if store is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Store not found")
-    raw_bytes = await file.read()
+    settings = get_settings()
+    raw_bytes = await read_upload_bounded(file, settings.max_csv_upload_bytes, label="CSV")
     result = process_sales_csv_import(
         db,
         store=store,

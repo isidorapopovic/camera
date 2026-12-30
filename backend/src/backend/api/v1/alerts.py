@@ -10,6 +10,9 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from backend.auth.dependencies import get_current_user
+from backend.auth.rate_limit import session_revocation_registry
+from backend.auth.security import hash_session_token
+from backend.config import get_settings
 from backend.db.models import User
 from backend.db.session import get_db
 from backend.schemas.alerts import AlertActionIn, AlertOut, ShelfStatusOut
@@ -26,6 +29,8 @@ async def stream_store_alerts(
 ) -> StreamingResponse:
     """Server-Sent Events stream scoped strictly to the authenticated user's store_id."""
     store_id = user.store_id
+    raw_token = request.cookies.get(get_settings().session_cookie_name)
+    token_hash = hash_session_token(raw_token) if raw_token else None
 
     async def event_generator() -> AsyncIterator[str]:
         queue = alert_sse_hub.subscribe(store_id)
@@ -33,6 +38,8 @@ async def stream_store_alerts(
             yield ": connected\n\n"
             while True:
                 if await request.is_disconnected():
+                    break
+                if token_hash and session_revocation_registry.is_revoked(token_hash):
                     break
                 try:
                     msg = await asyncio.wait_for(queue.get(), timeout=15.0)

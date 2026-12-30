@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, type StoreProfile, type UserProfile } from "./api/client";
+import { api, setUnauthorizedHandler, type StoreProfile, type UserProfile } from "./api/client";
 import { Layout, type NavKey } from "./components/Layout";
 import { CamerasSetupPage } from "./pages/CamerasSetupPage";
 import { LoginPage } from "./pages/LoginPage";
@@ -31,7 +31,13 @@ export default function App() {
   }
 
   useEffect(() => {
+    setUnauthorizedHandler(() => {
+      setUser(null);
+      setStore(null);
+      setActiveNav("overview");
+    });
     void loadSession();
+    return () => setUnauthorizedHandler(null);
   }, []);
 
   async function handleLoginSuccess(loggedInUser: UserProfile) {

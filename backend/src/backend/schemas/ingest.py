@@ -5,7 +5,7 @@ from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 def _ensure_utc(value: datetime) -> datetime:
@@ -15,11 +15,13 @@ def _ensure_utc(value: datetime) -> datetime:
 
 
 class EventBatchIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     schema_version: int = 1
     events: list[dict[str, Any]] = Field(min_length=1, max_length=1000)
 
 
 class EventEnvelopeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     event_id: UUID
     schema_version: int
     store_id: UUID
@@ -36,12 +38,14 @@ class EventEnvelopeIn(BaseModel):
 
 
 class VisitPayloadIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     zone_id: UUID
     direction: Literal["inward", "outward"]
     track_session_id: UUID
 
 
 class DwellPayloadIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     zone_id: UUID
     track_session_id: UUID
     entered_at_utc: datetime
@@ -65,6 +69,7 @@ class DwellPayloadIn(BaseModel):
 
 
 class CameraHealthPayloadIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     status: Literal["online", "degraded", "offline", "unknown"]
     reported_minutes: int | None = Field(default=None, ge=0, le=60)
 

@@ -85,3 +85,20 @@ docker compose -f deploy/docker-compose.yml --env-file .env up -d --build
 - `npm --prefix frontend test -- --run`: `6 files / 21 passed` (`9.69s`), `vite build` exit `0` (`999ms`), `npm audit --omit=dev`: `0 vulnerabilities`
 - `docker compose --env-file .env -f deploy/docker-compose.yml up -d --build backend frontend`: both rebuilt and healthy
 - `node scripts/ui_chaos_audit.mjs --seed 42 --actions 200`: `PASS` (`60.5s`, `1419` `2xx`, `30` `3xx`, `31` expected `4xx`, `pageErrors=0`, `consoleErrors=0`, `http5xx=0`, `leakedTraces=0`, `staffSaveHidden=true`; report in gitignored `recordings/chaos_audit_report.json`)
+
+---
+
+## 6. End-to-End Browser, Proxy & API Security Hardening (`feat/security-e2e-suite`, 2026-12-30)
+
+1. **Login Brute-Force Rate Limiting & Uniform Auth Errors (`auth/rate_limit.py`, `api/v1/auth.py`):** Per-account & per-IP sliding-window `LoginRateLimiter` (`429` + `Retry-After`), dummy Argon2 hash verify on unknown emails, uniform `401` payload, env-configurable thresholds.
+2. **Camera `source_ref` Path Jail & SSRF Allowlist (`services/media.py`, `schemas/setup.py`, `api/v1/cameras.py`):** File cameras confined to `ALLOWED_VIDEO_DIR` (blocks `/etc/passwd`, `/app/.env`, dotfiles, `..`, symlinks, URI schemes); RTSP cameras allow only `rtsp://`/`rtsps://` (blocks `file://`, `http://`, `gopher://`, `169.254.169.254`, loopback unless opted in, and embedded credentials).
+3. **Cookie CSRF (`Origin`/`Referer` + `SameSite=Lax`) & Pure-ASGI Security Headers (`auth/security_middleware.py`, `deploy/Caddyfile`):** Rejects cross-origin/null `Origin` and cross-origin `Referer` mutations (`403`), sets `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and `Cache-Control: no-store` on `/api/v1/auth/*`, `/api/v1/media/*`, `/api/v1/alerts/stream`, `/preview.jpg`, `/live.mjpeg`. Live E2E caught duplicated Caddy+FastAPI headers — fixed with `defer` in `deploy/Caddyfile`.
+4. **Mass Assignment (`extra="forbid"`) & Zero Secret Echo:** Applied `ConfigDict(extra="forbid")` across all external write Pydantic schemas.
+5. **Bounded Upload Size Caps (`413`) & Immediate Logout Stream Revocation:** Chunked `read_upload_bounded` / `read_body_bounded` (`MAX_CSV_UPLOAD_BYTES`, `MAX_IMAGE_UPLOAD_BYTES`, `MAX_PREVIEW_BYTES`), in-memory `SessionRevocationRegistry` checked inside SSE/MJPEG generators, and frontend `401` redirect handler in `api/client.ts` + `App.tsx`.
+6. **Verified on `feat/security-e2e-suite`:**
+   - `pytest vision/tests -v`: `75 passed in 28.16s`
+   - `pytest backend/tests tests/integration -v`: `96 passed, 14 warnings in 370.04s`
+   - `pytest tests/security -v`: `15 passed, 33 warnings in 117.70s` (includes 7 new tests in `test_e2e_security_flows.py`)
+   - `npm --prefix frontend test -- --run` & `vite build`: `6 files / 21 passed`, exit `0`
+   - `node scripts/security_e2e.mjs`: `PASS (10/10)` against live HTTP `:5173` + Caddy TLS `:8443`
+   - `node scripts/ui_chaos_audit.mjs --seed 42 --actions 200`: `PASS` (`137.8s`, `1316` `2xx`, `120` `3xx`, `30` `4xx`, `pageErrors=0`, `consoleErrors=0`, `http5xx=0`, `leakedTraces=0`, `staffSaveHidden=true`)

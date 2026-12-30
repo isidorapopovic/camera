@@ -57,6 +57,7 @@ def _normalize_inward_vector(vec: list[float]) -> list[float]:
 
 
 class CameraCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     name: str = Field(min_length=1, max_length=120)
     source_type: Literal["file", "rtsp"]
     source_ref: str = Field(min_length=1, max_length=512)
@@ -74,8 +75,16 @@ class CameraCreate(BaseModel):
     def check_env_key(cls, v: str | None) -> str | None:
         return _validate_env_key(v)
 
+    @model_validator(mode="after")
+    def check_source_ref_policy(self) -> CameraCreate:
+        from backend.services.media import validate_camera_source_ref
+
+        self.source_ref = validate_camera_source_ref(self.source_type, self.source_ref)
+        return self
+
 
 class CameraUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     name: str | None = Field(default=None, min_length=1, max_length=120)
     source_ref: str | None = Field(default=None, min_length=1, max_length=512)
     credentials_env_key: str | None = None
@@ -110,6 +119,7 @@ class CameraOut(BaseModel):
 
 
 class ZoneCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     camera_id: UUID
     name: str = Field(min_length=1, max_length=120)
     zone_type: Literal["entrance_line", "aisle", "shelf"]
@@ -139,6 +149,7 @@ class ZoneCreate(BaseModel):
 
 
 class ZoneUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     name: str | None = Field(default=None, min_length=1, max_length=120)
     polygon_norm: list[list[float]] | None = None
     inward_vector: list[float] | None = None
@@ -177,12 +188,14 @@ class ZoneOut(BaseModel):
 
 
 class ProductCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     sku: str = Field(min_length=1, max_length=64)
     name: str = Field(min_length=1, max_length=256)
     category: str = Field(min_length=1, max_length=128)
 
 
 class ProductUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     name: str | None = Field(default=None, min_length=1, max_length=256)
     category: str | None = Field(default=None, min_length=1, max_length=128)
     is_active: bool | None = None
@@ -200,6 +213,7 @@ class ProductOut(BaseModel):
 
 
 class ZoneProductLinkItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     product_id: UUID
     is_primary: bool = True
 
@@ -214,6 +228,7 @@ class SnapshotOut(BaseModel):
 
 
 class HeartbeatIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     camera_id: UUID
     status: Literal["online", "degraded", "offline", "unknown"] = "online"
     processing_fps: float = Field(ge=0.0)

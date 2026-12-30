@@ -12,6 +12,9 @@ from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
 from backend.auth.dependencies import get_current_user, require_ingest_key, require_role
+from backend.auth.rate_limit import session_revocation_registry
+from backend.auth.security import hash_session_token
+from backend.auth.security_middleware import read_upload_bounded
 from backend.config import get_settings
 from backend.db.models import Camera, ShelfObservation, ShelfReference, Store, User, Zone
 from backend.db.session import get_db
@@ -22,6 +25,7 @@ from backend.services.media import (
     capture_and_save_blurred_snapshot,
     generate_synthetic_demo_frame,
     read_video_first_frame,
+    validate_camera_source_ref,
 )
 
 router = APIRouter(prefix="/cameras", tags=["cameras"])
@@ -147,12 +151,16 @@ async def stream_camera_live_mjpeg(
     if initial is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No live preview frame available")
 
+    raw_token = request.cookies.get(get_settings().session_cookie_name)
+    token_hash = hash_session_token(raw_token) if raw_token else None
     boundary = "shelfsenseframe"
 
     async def _gen():
         last_seq = 0
         while True:
             if await request.is_disconnected():
+                break
+            if token_hash and session_revocation_registry.is_revoked(token_hash):
                 break
             slot = live_preview_store.get(camera_id)
             if slot is None:
@@ -234,6 +242,11 @@ def update_camera(
 ) -> Camera:
     cam = _get_store_camera(db, user.store_id, camera_id)
     data = payload.model_dump(exclude_unset=True)
+    if "source_ref" in data and data["source_ref"] is not None:
+        try:
+            data["source_ref"] = validate_camera_source_ref(cam.source_type, data["source_ref"])
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
     for k, v in data.items():
         setattr(cam, k, v.strip() if isinstance(v, str) and k == "name" else v)
     db.commit()
@@ -274,7 +287,7 @@ async def capture_camera_snapshot(
     is_synthetic = False
 
     if file is not None:
-        raw = await file.read()
+        raw = await read_upload_bounded(file, settings.max_image_upload_bytes, label="image")
         arr = np.frombuffer(raw, dtype=np.uint8)
         decoded = cv2.imdecode(arr, cv2.IMREAD_COLOR)
         if decoded is None:
@@ -283,6 +296,8 @@ async def capture_camera_snapshot(
     else:
         try:
             frame_bgr = read_video_first_frame(cam.source_ref)
+        except PermissionError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
         except FileNotFoundError:
             if not cam.is_demo:
                 raise HTTPException(status_code=404, detail="Camera video file not found locally")
