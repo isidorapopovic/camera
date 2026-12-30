@@ -16,7 +16,11 @@ from backend.db.models import Camera, Store, User, Zone
 from backend.db.session import get_db
 from backend.schemas.alerts import ShelfReferenceOut
 from backend.services.detector_loader import PersonDetectorUnavailableError, get_lazy_person_detector
-from backend.services.media import generate_synthetic_shelf_reference_frame, read_video_first_frame
+from backend.services.media import (
+    generate_synthetic_shelf_reference_frame,
+    read_video_first_frame,
+    validate_image_bytes,
+)
 from backend.services.shelf_references import (
     list_active_shelf_references,
     reference_public_url,
@@ -83,6 +87,10 @@ async def create_zone_reference(
     is_synthetic = False
     if file is not None:
         raw = await read_upload_bounded(file, settings.max_image_upload_bytes, label="image")
+        try:
+            validate_image_bytes(raw, allowed_formats=frozenset({"png", "jpeg"}))
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
         arr = np.frombuffer(raw, dtype=np.uint8)
         decoded = cv2.imdecode(arr, cv2.IMREAD_COLOR)
         if decoded is None:

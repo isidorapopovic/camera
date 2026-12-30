@@ -75,6 +75,24 @@ class UserSession(Base):
     expires_at_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+class SecurityAuditLog(Base):
+    __tablename__ = "security_audit_log"
+    __table_args__ = (
+        Index("ix_security_audit_store_time", "store_id", "created_at_utc"),
+        Index("ix_security_audit_event_type", "event_type", "created_at_utc"),
+    )
+
+    id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True, default=uuid4)
+    store_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("store.id", ondelete="CASCADE"), nullable=True)
+    actor_user_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("user.id", ondelete="SET NULL"), nullable=True)
+    event_type: Mapped[str] = mapped_column(Text, nullable=False)
+    ip_address: Mapped[str | None] = mapped_column(Text, nullable=True)
+    target_type: Mapped[str | None] = mapped_column(Text, nullable=True)
+    target_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    metadata_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb"))
+    created_at_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now, server_default=text("now()"))
+
+
 class Camera(Base):
     __tablename__ = "camera"
     __table_args__ = (

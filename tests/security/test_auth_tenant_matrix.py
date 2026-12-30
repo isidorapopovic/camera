@@ -50,6 +50,7 @@ INGEST_ROUTES = {
 }
 OWNER_ONLY_ROUTES = {
     ("GET", "/api/v1/stores/current/owner-check"),
+    ("GET", "/api/v1/settings/audit-logs"),
     ("POST", "/api/v1/cameras"),
     ("PATCH", "/api/v1/cameras/{camera_id}"),
     ("DELETE", "/api/v1/cameras/{camera_id}"),
@@ -188,6 +189,7 @@ def matrix_env(tmp_path: Path, monkeypatch):
 
     with SessionLocal() as db:
         table_names = [
+            "security_audit_log",
             "user_session",
             "promotion_suggestion",
             "sales_line",

@@ -82,3 +82,16 @@ def test_vision_mounts_models_and_clips_read_only() -> None:
     vision_block = _parse_compose_services(compose)["vision"]
     assert "../models:/app/models:ro" in vision_block
     assert "../local_clips:/app/local_clips:ro" in vision_block
+
+
+def test_compose_drops_all_capabilities_and_enables_readonly_rootfs() -> None:
+    compose = (DEPLOY_DIR / "docker-compose.yml").read_text(encoding="utf-8")
+    services = _parse_compose_services(compose)
+    for svc in ("postgres", "backend", "frontend", "caddy", "vision", "retention"):
+        block = services[svc]
+        assert "cap_drop:" in block and "- ALL" in block, f"{svc} must drop ALL Linux capabilities"
+    for svc in ("backend", "vision", "retention"):
+        block = services[svc]
+        assert re.search(r"^\s+read_only:\s+true\s*$", block, flags=re.MULTILINE), f"{svc} must set read_only: true"
+        assert "/tmp:" in block, f"{svc} must mount a bounded tmpfs at /tmp"
+

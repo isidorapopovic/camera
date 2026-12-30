@@ -1,6 +1,7 @@
-# ShelfSense — Release Handoff (`v0.3.0-security-e2e`)
+# ShelfSense — Release Handoff (`v0.4.0-defense-in-depth`)
 
-> **Release Status:** **ALL 8 MILESTONES (M0–M7), LIVE CAMERA WALL, EN/SR DEMO NARRATION, 5-JOB CI, AND BROWSER-TO-POSTGRES E2E SECURITY HARDENING ARE READY FOR `v0.3.0-security-e2e`.**  
+> **Release Status:** **ALL 8 MILESTONES (M0–M7), LIVE CAMERA WALL, EN/SR DEMO NARRATION, 5-JOB CI, BROWSER-TO-POSTGRES E2E SECURITY, AND DEFENSE-IN-DEPTH STORE-APPLIANCE HARDENING ARE READY FOR `v0.4.0-defense-in-depth`.**  
+> Verified baseline: **`219`** unit/integration/security tests (`75` vision + `123` backend/integration/security + `21` frontend), **`15/15`** Playwright Browser Security E2E checks (`0` CSP violations), **`200`-action** UI chaos audit (`PASS`, `0/0/0`), **`0`** `pip-audit` Python CVEs, and **`0`** runtime `npm audit` vulnerabilities.  
 > ShelfSense is **software-ready for a single-store pilot**. Live-store deployment remains gated on physical store validation (`PILOT_CHECKLIST.md`) and qualified legal counsel sign-off on `deploy/shopper-notice-template.md`.
 
 ---
@@ -104,3 +105,23 @@ docker compose -f deploy/docker-compose.yml --env-file .env up -d --build
    - `node scripts/ui_chaos_audit.mjs --seed 42 --actions 200`: `PASS` (`59.6s`, `1363` `2xx`, `90` `3xx`, `31` `4xx`, `pageErrors=0`, `consoleErrors=0`, `http5xx=0`, `leakedTraces=0`, `staffSaveHidden=true`)
    - Remote release gate: GitHub Actions run `52786475826` passed **4/4** on `main` (`aedf7ec`), annotated tag **`v0.2.0-live-wall-ci`** pushed to `origin`.
    - Config hardening note: local `.env` aligned to `.env.example` (`CORS_ORIGINS=http://localhost:5173,https://localhost:8443`) after `security_e2e.mjs` caught `403` on Caddy `:8443` login.
+
+---
+
+## 7. Defense-in-Depth & Store-Appliance Security Pass (`feat/defense-in-depth-v04`, 2026-12-30)
+
+1. **OpenAPI Reconnaissance Disabled by Default (`config.py`, `main.py`, `deploy/Caddyfile`):** `ENABLE_API_DOCS=false` default sets `docs_url=redoc_url=openapi_url=None`; Caddy returns explicit `404` for `/docs*`, `/redoc*`, `/openapi.json`.
+2. **Fail-Closed Startup Secret Validator (`config.py`, `main.py`):** Refuses startup (`RuntimeError`, zero secret echo) when `APP_ENV` is `production`/`pilot` and `SESSION_SECRET` or `INGEST_API_KEY` is `<32` chars or contains weak placeholders (`change_me`, `dev-only`, `secret`, `placeholder`, `example`).
+3. **Strict CSP, `Permissions-Policy` & HSTS (`security_middleware.py`, `deploy/Caddyfile`, `frontend/vite.config.ts`, `deploy/Dockerfile.frontend`):** Switched `frontend` container to production static bundle (`npm run build` + `npm run preview`, zero inline HMR scripts); single-value CSP (`script-src 'self'`, `frame-ancestors 'none'`, `object-src 'none'`) and `Permissions-Policy` emitted across FastAPI, Vite, and Caddy (`defer` + HSTS on `:8443`).
+4. **Image-Bomb / Magic-Byte Guard & Bounded Strings (`services/media.py`, `services/live_preview.py`, `api/v1/auth.py`, `schemas/setup.py`, `api/v1/settings.py`):** Pure-stdlib PNG `IHDR` / JPEG `SOF*` dimension check (`<=4096x4096`, `<=16 MP`) before `cv2.imdecode`; explicit `max_length` caps on `LoginRequest`, `credentials_env_key`, `execution_provider`, and `timezone`.
+5. **Security Audit Trail (`0003_security_audit_log.py`, `services/audit.py`, `GET /api/v1/settings/audit-logs`):** Scrubbed audit rows for `auth.login_success`, `auth.login_failed`, `auth.login_rate_limited`, `auth.logout`, `camera.created/updated/deleted`, `settings.updated`, `sales.imported`, and `promotion.decided`. Owner-only, store-scoped, paginated. (Migration `0003` used because `0002_shelf_hysteresis_state.py` already existed.)
+6. **Container `cap_drop: ALL` & Read-Only RootFS (`deploy/docker-compose.yml`):** Dropped `ALL` capabilities on all 6 services (minimal documented `cap_add` on `postgres` and `caddy` only); enabled `read_only: true` with bounded `/tmp` tmpfs on `backend`, `vision`, `retention`, and `frontend` (plus 16 MB `tmpfs` at `/app/frontend/node_modules/.vite-temp`).
+7. **Supply-Chain CVE Gate & Expanded Browser E2E (`.github/workflows/ci.yml`, `scripts/security_e2e.mjs`):** Added `uvx pip-audit` to `Licence & Git Hygiene Gate` and production `vite preview` to `browser-security-e2e`.
+8. **Verified on `feat/defense-in-depth-v04`:**
+   - `uvx pip-audit --path .venv/Lib/site-packages --skip-editable --desc off`: `No known vulnerabilities found`
+   - `pytest vision/tests -v`: `75 passed in 14.73s`
+   - `pytest backend/tests tests/integration -v`: `94 passed` + `test_demo_seed.py` `3 passed in 46.10s` (`97/97`; initial run overlapped Postgres container recreate)
+   - `pytest tests/security -v`: `26 passed, 40 warnings in 64.38s`
+   - `npm --prefix frontend test -- --run` & `vite build`: `6 files / 21 passed` (`7.74s`), exit `0` (`1.64s`)
+   - `node scripts/security_e2e.mjs`: `PASS (15/15)` (`15s`, `cspViolations=0`, `/docs`/`/redoc`/`/openapi.json` `404` on `:8443`, `audit.owner_reads_events` `total=7`, `auditLeaked=0`, `hsts=true`, `secure=true` on `:8443`)
+   - `node scripts/ui_chaos_audit.mjs --seed 42 --actions 200`: `PASS` (`65.5s`, `537` `2xx`, `11` `3xx`, `29` `4xx`, `pageErrors=0`, `consoleErrors=0`, `http5xx=0`, `leakedTraces=0`, `staffSaveHidden=true`)

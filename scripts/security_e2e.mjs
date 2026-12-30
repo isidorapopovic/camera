@@ -121,6 +121,12 @@ async function main() {
     // SUITE 1: Browser Login, Cookie Flags, Rate Limiting & Two-Tab Logout
     // ------------------------------------------------------------------
     ctxA = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+    await ctxA.addInitScript(() => {
+      window.__cspViolations = [];
+      document.addEventListener("securitypolicyviolation", (ev) => {
+        window.__cspViolations.push(`${ev.violatedDirective}: ${ev.blockedURI || "inline"}`);
+      });
+    });
     const tab1 = await ctxA.newPage();
     const xssConsoleErrors = [];
     tab1.on("console", (msg) => {
@@ -208,8 +214,32 @@ async function main() {
         "proxy.caddy_security_headers",
         caddy.headers["x-content-type-options"] === "nosniff" &&
           caddy.headers["x-frame-options"] === "DENY" &&
-          caddy.headers["referrer-policy"] === "no-referrer",
-        `status=${caddy.status} nosniff=${caddy.headers["x-content-type-options"]} xfo=${caddy.headers["x-frame-options"]} ref=${caddy.headers["referrer-policy"]}`,
+          caddy.headers["referrer-policy"] === "no-referrer" &&
+          String(caddy.headers["content-security-policy"] || "").includes("frame-ancestors 'none'") &&
+          !String(caddy.headers["content-security-policy"] || "").includes(",") &&
+          String(caddy.headers["permissions-policy"] || "").includes("camera=()") &&
+          Boolean(caddy.headers["strict-transport-security"]),
+        `status=${caddy.status} nosniff=${caddy.headers["x-content-type-options"]} xfo=${caddy.headers["x-frame-options"]} ref=${caddy.headers["referrer-policy"]} hsts=${Boolean(caddy.headers["strict-transport-security"])}`,
+      );
+
+      // Suite 12a: OpenAPI docs disabled (404) on Caddy :8443
+      const docsTls = await Promise.all(
+        ["/docs", "/redoc", "/openapi.json"].map(
+          (p) =>
+            new Promise((resolve) => {
+              const req = https.get(`${TLS_URL}${p}`, { rejectUnauthorized: false, timeout: 2500 }, (res) => {
+                resolve({ path: p, status: res.statusCode });
+                res.resume();
+              });
+              req.on("error", () => resolve({ path: p, status: 0 }));
+            }),
+        ),
+      );
+      check(
+        results,
+        "recon.openapi_docs_404_on_caddy_8443",
+        docsTls.every((d) => d.status === 404),
+        JSON.stringify(docsTls),
       );
 
       const tlsCtx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1280, height: 720 } });
@@ -233,7 +263,7 @@ async function main() {
       check(results, "proxy.caddy_security_headers_skipped", true, `Caddy TLS not reachable at ${TLS_URL}`);
     }
 
-    // Security response headers on API auth/me
+    // Security response headers on API auth/me + OpenAPI docs disabled on :5173
     const headerCheck = await tab1.evaluate(async () => {
       const r = await fetch("/api/v1/auth/me", { credentials: "include" });
       return {
@@ -241,6 +271,8 @@ async function main() {
         nosniff: r.headers.get("x-content-type-options"),
         xfo: r.headers.get("x-frame-options"),
         ref: r.headers.get("referrer-policy"),
+        csp: r.headers.get("content-security-policy") || "",
+        perm: r.headers.get("permissions-policy") || "",
         cc: r.headers.get("cache-control") || "",
       };
     });
@@ -251,8 +283,27 @@ async function main() {
         headerCheck.nosniff === "nosniff" &&
         headerCheck.xfo === "DENY" &&
         headerCheck.ref === "no-referrer" &&
+        headerCheck.csp.includes("script-src 'self'") &&
+        headerCheck.perm.includes("camera=()") &&
         headerCheck.cc.toLowerCase().includes("no-store"),
       JSON.stringify(headerCheck),
+    );
+
+    const docsHttp = await tab1.evaluate(async () => {
+      const out = [];
+      for (const p of ["/docs", "/redoc", "/openapi.json"]) {
+        const r = await fetch(p, { credentials: "include" });
+        const ct = r.headers.get("content-type") || "";
+        const txt = await r.text();
+        out.push({ path: p, status: r.status, ct, isSwagger: /swagger|redoc|openapi/i.test(txt) && !txt.includes("ShelfSense — Store Operations Console") });
+      }
+      return out;
+    });
+    check(
+      results,
+      "recon.openapi_docs_404_on_http_5173",
+      docsHttp.every((d) => !d.isSwagger && (d.status === 404 || d.ct.includes("text/html"))),
+      JSON.stringify(docsHttp.map(({ path: p, status, isSwagger }) => ({ path: p, status, isSwagger }))),
     );
 
     // Two-tab logout revocation (including live preview & SSE stream cutoff)
@@ -361,6 +412,7 @@ async function main() {
       await tab1.waitForTimeout(350);
     }
     const xssVal = await tab1.evaluate(() => window.__xss);
+    const cspViolations = await tab1.evaluate(() => window.__cspViolations || []);
     const camRenderedAsText = await tab1.evaluate(async () => {
       const html = document.body.innerHTML;
       return !html.includes('<svg onload="window.__xss=3">');
@@ -370,6 +422,25 @@ async function main() {
       "xss.stored_payloads_inert_across_all_7_pages",
       xssVal === undefined && xssDialogs.length === 0 && xssConsoleErrors.length === 0 && camRenderedAsText,
       `window.__xss=${String(xssVal)} dialogs=${xssDialogs.length} consoleErrors=${xssConsoleErrors.length} camCreated=${Boolean(createdCamId)}`,
+    );
+    check(
+      results,
+      "csp.zero_violations_across_all_7_pages",
+      cspViolations.length === 0,
+      `cspViolations=${cspViolations.length}${cspViolations.length ? ` sample=${cspViolations.slice(0, 3).join(" | ")}` : ""}`,
+    );
+
+    // Suite 13: Owner audit-logs read & staff/cross-tenant isolation
+    const ownerAudit = await tab1.evaluate(async () => {
+      const r = await fetch("/api/v1/settings/audit-logs?limit=50", { credentials: "include" });
+      return { status: r.status, body: await r.json().catch(() => ({})) };
+    });
+    const auditTypes = new Set((ownerAudit.body?.items || []).map((i) => i.event_type));
+    check(
+      results,
+      "audit.owner_reads_events",
+      ownerAudit.status === 200 && auditTypes.has("auth.login_success"),
+      `status=${ownerAudit.status} total=${ownerAudit.body?.total ?? 0}`,
     );
 
     // Mass assignment probe from browser session
@@ -455,8 +526,15 @@ async function main() {
         }, storeAResources.alertId);
         tenantCodes.push({ url: `PATCH /api/v1/alerts/${storeAResources.alertId}`, status: st });
       }
-      const allBlocked = tenantCodes.every((t) => t.status === 403 || t.status === 404);
-      check(results, "tenant.cross_store_browser_and_media_blocked", allBlocked, JSON.stringify(tenantCodes));
+      // Verify Store B owner sees zero Store A audit log entries
+      const storeBAudit = await pageB.evaluate(async (sidA) => {
+        const r = await fetch("/api/v1/settings/audit-logs?limit=100", { credentials: "include" });
+        const body = await r.json().catch(() => ({ items: [] }));
+        const leaked = (body.items || []).filter((i) => i.store_id === sidA).length;
+        return { status: r.status, leaked };
+      }, storeId);
+      const allBlocked = tenantCodes.every((t) => t.status === 403 || t.status === 404) && storeBAudit.status === 200 && storeBAudit.leaked === 0;
+      check(results, "tenant.cross_store_browser_and_media_blocked", allBlocked, `${JSON.stringify(tenantCodes)} auditLeaked=${storeBAudit.leaked}`);
     } else {
       check(results, "tenant.cross_store_skipped_no_sandbox_account", true, "sandbox@shelfsense.local not seeded");
     }

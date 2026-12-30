@@ -108,18 +108,20 @@ docker compose -f deploy/docker-compose.yml --env-file .env --profile tls --prof
 ### CI & Security Verification
 
 - **GitHub Actions pipeline (`.github/workflows/ci.yml`):** 5 parallel jobs triggered on `push` to `main` and `pull_request`:
-  1. `license-and-hygiene` — asserts zero tracked secrets/forbidden binaries in `git ls-files`, zero banned packages (`ultralytics`, `psycopg*`, biometric libs), and zero disallowed copyleft licences.
+  1. `license-and-hygiene` — asserts zero tracked secrets/forbidden binaries in `git ls-files`, zero banned packages (`ultralytics`, `psycopg*`, biometric libs), zero disallowed copyleft licences, and runs `uvx pip-audit` (`0` Python CVEs).
   2. `vision-tests` — Python `3.13` + `uv`, cached SHA-256-verified `yolox_tiny.onnx` & `yolox_s.onnx`, runs `pytest vision/tests -v`.
   3. `backend-and-security-tests` — `postgres:16-alpine` service container, `alembic upgrade head`, cached `yolox_tiny.onnx`, runs `pytest backend/tests tests/integration tests/security -v`.
   4. `frontend-and-compose` — Node `22`, `npm ci`, `npm audit --omit=dev`, `npm test -- --run`, `npm run build`, and `docker compose config` across `tls`, `vision`, and `retention` profiles.
-  5. `browser-security-e2e` — `postgres:16-alpine`, Demo + Sandbox store seeding, uvicorn + Vite, Playwright Chromium running `node scripts/security_e2e.mjs` (uniform `401`/`429`, `HttpOnly`/`SameSite=Lax` cookies, two-tab logout SSE/preview revocation, stored XSS inertness across all 7 pages, mass assignment `422`, cross-tenant `404`, and CSRF `403`).
-- **Measured local verification (`v0.3.0-security-e2e`, 2026-12-30):**
-  - `vision/tests`: **`75 passed`** (`28.16s`)
-  - `backend/tests` + `tests/integration` + `tests/security`: **`111 passed`** (`96` backend/integration + `15` security covering 7-actor / 51-route RBAC & tenant matrix, live-preview isolation, fuzz/traversal/race suite, `429` rate-limiting, `ALLOWED_VIDEO_DIR`/SSRF jail, ASGI `Origin` CSRF, `extra="forbid"`, `413` caps, HTTPS `Secure` cookies, and logout revocation)
-  - `frontend`: **`6 files / 21 passed`**, `vite build` exit `0`, `npm audit --omit=dev`: **`0 vulnerabilities`**
+  5. `browser-security-e2e` — `postgres:16-alpine`, Demo + Sandbox store seeding, uvicorn + production `vite preview`, Playwright Chromium running `node scripts/security_e2e.mjs` (`15/15` checks: uniform `401`/`429`, `HttpOnly`/`SameSite=Lax` cookies, two-tab logout SSE/preview revocation, stored XSS inertness & `0` CSP violations across all 7 pages, `/docs`/`/redoc`/`/openapi.json` `404`, audit-log RBAC/tenant isolation, mass assignment `422`, cross-tenant `404`, and CSRF `403`).
+- **Defense-in-depth store-appliance controls (`v0.4.0-defense-in-depth`):** Hidden OpenAPI/Swagger (`ENABLE_API_DOCS=false` → `404`), fail-closed `APP_ENV=production|pilot` secret validator (`>=32` chars, zero weak placeholders), strict `script-src 'self'` CSP + `Permissions-Policy` + HSTS (Caddy `:8443`), PNG/JPEG magic-byte & header pixel-bomb guard (`<=4096×4096`, `<=16 MP`), `0003_security_audit_log` trail (`GET /api/v1/settings/audit-logs`, owner-only), and non-root (`USER shelfsense` `10001` / `USER node`) `read_only: true` + `cap_drop: ["ALL"]` containers with `no-new-privileges:true`, memory/PID limits, and loopback-only DB/API ports.
+- **Measured local verification (`v0.4.0-defense-in-depth`, 2026-12-30):**
+  - `vision/tests`: **`75 passed`** (`14.73s`)
+  - `backend/tests` + `tests/integration` + `tests/security`: **`123 passed`** (`97` backend/integration [`94` + `3` in `test_demo_seed.py`] + `26` security covering 7-actor / 52-route RBAC & tenant matrix, live-preview isolation, fuzz/traversal/race suite, `429` rate-limiting, `ALLOWED_VIDEO_DIR`/SSRF jail, ASGI `Origin` CSRF, `extra="forbid"`, `413` caps, HTTPS `Secure` cookies, logout revocation, hidden OpenAPI, secret validator, CSP, 16 MP image-bomb guard, audit log, and container runtime hardening)
+  - `frontend`: **`6 files / 21 passed`** (`7.74s`), `vite build` exit `0` (`1.64s`), `npm audit --omit=dev`: **`0 vulnerabilities`** (`219` unit/integration/security tests total)
+  - `uvx pip-audit --path .venv/Lib/site-packages --skip-editable --desc off`: **`No known vulnerabilities found`** (`0` Python CVEs)
   - `docker compose ... --profile tls --profile vision --profile retention config --quiet`: exit `0`
-  - Playwright Browser Security E2E (`scripts/security_e2e.mjs` on rebuilt Docker stack + Caddy TLS `:8443`): **`PASS (11/11)`** (including `secure=true` cookie on `:8443` and single-value Caddy headers)
-  - Playwright UI chaos audit (`scripts/ui_chaos_audit.mjs --seed 42 --actions 200`): **`PASS`** (`59.6s`, `1363` `2xx`, `90` `3xx`, `31` expected `4xx`, `pageErrors=0`, `consoleErrors=0`, `http5xx=0`, `leakedTraces=0`, `staffSaveHidden=true`)
+  - Playwright Browser Security E2E (`scripts/security_e2e.mjs` on rebuilt hardened Docker stack + Caddy TLS `:8443`): **`PASS (15/15)`** (`cspViolations=0`, `/docs`/`/redoc`/`/openapi.json` `404` on `:8443`, `audit.owner_reads_events` `total=7`, `auditLeaked=0`, `hsts=true`, `secure=true` on `:8443`)
+  - Playwright UI chaos audit (`scripts/ui_chaos_audit.mjs --seed 42 --actions 200`): **`PASS`** (`65.5s`, `537` `2xx`, `11` `3xx`, `29` expected `4xx`, `pageErrors=0`, `consoleErrors=0`, `http5xx=0`, `leakedTraces=0`, `staffSaveHidden=true`)
 
 ### Backup, Restore & Rollback
 

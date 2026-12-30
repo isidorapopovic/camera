@@ -107,6 +107,7 @@ def clean_db(db_engine: Engine) -> Generator[Session, None, None]:
     login_rate_limiter.reset()
     session_revocation_registry.reset()
     table_names = [
+        "security_audit_log",
         "user_session",
         "promotion_suggestion",
         "sales_line",

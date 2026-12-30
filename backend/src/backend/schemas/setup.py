@@ -61,7 +61,7 @@ class CameraCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     source_type: Literal["file", "rtsp"]
     source_ref: str = Field(min_length=1, max_length=512)
-    credentials_env_key: str | None = None
+    credentials_env_key: str | None = Field(default=None, max_length=64)
     target_person_fps: Decimal = Field(default=Decimal("6.00"), ge=Decimal("1.00"), le=Decimal("30.00"))
     shelf_check_interval_sec: int = Field(default=45, ge=10, le=300)
 
@@ -87,7 +87,7 @@ class CameraUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str | None = Field(default=None, min_length=1, max_length=120)
     source_ref: str | None = Field(default=None, min_length=1, max_length=512)
-    credentials_env_key: str | None = None
+    credentials_env_key: str | None = Field(default=None, max_length=64)
     target_person_fps: Decimal | None = Field(default=None, ge=Decimal("1.00"), le=Decimal("30.00"))
     shelf_check_interval_sec: int | None = Field(default=None, ge=10, le=300)
 
@@ -239,5 +239,5 @@ class HeartbeatIn(BaseModel):
     cpu_pct: float = Field(default=0.0, ge=0.0)
     memory_rss_mb: float = Field(default=0.0, ge=0.0)
     buffer_pending_count: int = Field(default=0, ge=0)
-    execution_provider: str = "unknown"
+    execution_provider: str = Field(default="unknown", max_length=64)
     reported_minutes: int | None = Field(default=None, ge=0, le=60)

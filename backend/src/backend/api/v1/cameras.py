@@ -19,6 +19,7 @@ from backend.config import get_settings
 from backend.db.models import Camera, ShelfObservation, ShelfReference, Store, User, Zone
 from backend.db.session import get_db
 from backend.schemas.setup import CameraCreate, CameraOut, CameraUpdate, SnapshotOut
+from backend.services.audit import record_audit_event
 from backend.services.detector_loader import PersonDetectorUnavailableError, get_lazy_person_detector
 from backend.services.live_preview import live_preview_store
 from backend.services.media import (
@@ -26,6 +27,7 @@ from backend.services.media import (
     generate_synthetic_demo_frame,
     read_video_first_frame,
     validate_camera_source_ref,
+    validate_image_bytes,
 )
 
 router = APIRouter(prefix="/cameras", tags=["cameras"])
@@ -219,6 +221,17 @@ def create_camera(
         is_demo=bool(store.is_demo) if store else False,
     )
     db.add(cam)
+    db.flush()
+    record_audit_event(
+        db,
+        event_type="camera.created",
+        store_id=user.store_id,
+        actor_user_id=user.id,
+        target_type="camera",
+        target_id=cam.id,
+        metadata={"name": cam.name, "source_type": cam.source_type},
+        commit=False,
+    )
     db.commit()
     db.refresh(cam)
     return cam
@@ -249,6 +262,16 @@ def update_camera(
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
     for k, v in data.items():
         setattr(cam, k, v.strip() if isinstance(v, str) and k == "name" else v)
+    record_audit_event(
+        db,
+        event_type="camera.updated",
+        store_id=user.store_id,
+        actor_user_id=user.id,
+        target_type="camera",
+        target_id=cam.id,
+        metadata={"fields": sorted(data.keys())},
+        commit=False,
+    )
     db.commit()
     db.refresh(cam)
     return cam
@@ -261,7 +284,19 @@ def delete_camera(
     db: Session = Depends(get_db),
 ) -> None:
     cam = _get_store_camera(db, user.store_id, camera_id)
+    deleted_id = cam.id
+    deleted_name = cam.name
     db.delete(cam)
+    record_audit_event(
+        db,
+        event_type="camera.deleted",
+        store_id=user.store_id,
+        actor_user_id=user.id,
+        target_type="camera",
+        target_id=deleted_id,
+        metadata={"name": deleted_name},
+        commit=False,
+    )
     db.commit()
 
 
@@ -288,6 +323,10 @@ async def capture_camera_snapshot(
 
     if file is not None:
         raw = await read_upload_bounded(file, settings.max_image_upload_bytes, label="image")
+        try:
+            validate_image_bytes(raw, allowed_formats=frozenset({"png", "jpeg"}))
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
         arr = np.frombuffer(raw, dtype=np.uint8)
         decoded = cv2.imdecode(arr, cv2.IMREAD_COLOR)
         if decoded is None:
