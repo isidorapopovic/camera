@@ -4,20 +4,38 @@ from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from backend.auth.dependencies import get_current_user
-from backend.auth.security import generate_session_token, hash_session_token, verify_password
+from backend.auth.rate_limit import login_rate_limiter, session_revocation_registry
+from backend.auth.security import generate_session_token, hash_password, hash_session_token, verify_password
 from backend.config import get_settings
 from backend.db.models import User, UserSession
 from backend.db.session import get_db
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
+_DUMMY_ARGON2_HASH = hash_password("shelfsense-uniform-timing-dummy-value")
+
+
+def _client_ip(request: Request) -> str:
+    xff = request.headers.get("x-forwarded-for")
+    if xff:
+        first = xff.split(",")[0].strip()
+        if first:
+            return first
+    return request.client.host if request.client else "unknown"
+
+
+def _is_https_request(request: Request, cookie_secure_flag: bool) -> bool:
+    proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+    return bool(cookie_secure_flag or proto == "https" or request.url.scheme == "https")
+
 
 class LoginRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     email: str
     password: str
 
@@ -31,12 +49,49 @@ class UserOut(BaseModel):
 
 
 @router.post("/login", response_model=UserOut)
-def login(payload: LoginRequest, response: Response, db: Session = Depends(get_db)) -> UserOut:
+def login(
+    payload: LoginRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> UserOut:
     settings = get_settings()
     email_norm = payload.email.strip().lower()
+    ip_addr = _client_ip(request)
+
+    retry_after = login_rate_limiter.check(
+        account_key=email_norm,
+        ip_key=ip_addr,
+        max_account_attempts=settings.login_rate_limit_max_attempts,
+        max_ip_attempts=settings.login_rate_limit_ip_max_attempts,
+        window_sec=settings.login_rate_limit_window_sec,
+    )
+    if retry_after is not None:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many failed login attempts. Please try again later.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
     user = db.execute(select(User).where(User.email == email_norm)).scalar_one_or_none()
-    if user is None or not user.is_active or not verify_password(payload.password, user.password_hash):
+    if user is None:
+        verify_password(payload.password, _DUMMY_ARGON2_HASH)
+        login_rate_limiter.record_failure(
+            account_key=email_norm,
+            ip_key=ip_addr,
+            window_sec=settings.login_rate_limit_window_sec,
+        )
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password")
+
+    if not user.is_active or not verify_password(payload.password, user.password_hash):
+        login_rate_limiter.record_failure(
+            account_key=email_norm,
+            ip_key=ip_addr,
+            window_sec=settings.login_rate_limit_window_sec,
+        )
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password")
+
+    login_rate_limiter.record_success(account_key=email_norm)
 
     now = datetime.now(tz=timezone.utc)
     raw_token = generate_session_token()
@@ -50,12 +105,13 @@ def login(payload: LoginRequest, response: Response, db: Session = Depends(get_d
     db.add(sess)
     db.commit()
 
+    is_https = _is_https_request(request, settings.cookie_secure)
     response.set_cookie(
         key=settings.session_cookie_name,
         value=raw_token,
         httponly=True,
         samesite="lax",
-        secure=settings.cookie_secure,
+        secure=is_https,
         max_age=settings.session_ttl_hours * 3600,
         path="/",
     )
@@ -72,14 +128,16 @@ def logout(
     raw_token = request.cookies.get(settings.session_cookie_name)
     if raw_token:
         token_hash = hash_session_token(raw_token)
+        session_revocation_registry.revoke(token_hash)
         db.execute(delete(UserSession).where(UserSession.token_hash == token_hash))
         db.commit()
+    is_https = _is_https_request(request, settings.cookie_secure)
     response.delete_cookie(
         key=settings.session_cookie_name,
         path="/",
         httponly=True,
         samesite="lax",
-        secure=settings.cookie_secure,
+        secure=is_https,
     )
     return {"ok": True}
 

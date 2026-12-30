@@ -338,6 +338,12 @@ export class ApiError extends Error {
   }
 }
 
+let unauthorizedHandler: (() => void) | null = null;
+
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
+}
+
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   const isFormData = init?.body instanceof FormData;
   const resp = await fetch(path, {
@@ -351,6 +357,9 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
   });
   if (!resp.ok) {
+    if (resp.status === 401 && path !== "/api/v1/auth/login" && path !== "/api/v1/auth/me") {
+      unauthorizedHandler?.();
+    }
     let detail = "";
     try {
       const errBody = await resp.json();
@@ -491,6 +500,9 @@ export const api = {
       body: fd,
     });
     const body = await resp.json().catch(() => ({}));
+    if (resp.status === 401) {
+      unauthorizedHandler?.();
+    }
     return { status: resp.status, ok: resp.ok, body };
   },
 

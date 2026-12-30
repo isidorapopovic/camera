@@ -92,6 +92,7 @@ Real-store visitor count error, shelf recall/precision, and alert latency remain
 .\.venv\Scripts\pytest.exe backend/tests tests/integration tests/security -v
 npm --prefix frontend test -- --run
 npm --prefix frontend run build
+node scripts/security_e2e.mjs
 node scripts/ui_chaos_audit.mjs --seed 42 --actions 200
 
 # Ground-truth evaluation harness (against consented local clip + manifest)
@@ -106,17 +107,19 @@ docker compose -f deploy/docker-compose.yml --env-file .env --profile tls --prof
 
 ### CI & Security Verification
 
-- **GitHub Actions pipeline (`.github/workflows/ci.yml`):** 4 parallel jobs triggered on `push` to `main` and `pull_request`:
+- **GitHub Actions pipeline (`.github/workflows/ci.yml`):** 5 parallel jobs triggered on `push` to `main` and `pull_request`:
   1. `license-and-hygiene` — asserts zero tracked secrets/forbidden binaries in `git ls-files`, zero banned packages (`ultralytics`, `psycopg*`, biometric libs), and zero disallowed copyleft licences.
   2. `vision-tests` — Python `3.13` + `uv`, cached SHA-256-verified `yolox_tiny.onnx` & `yolox_s.onnx`, runs `pytest vision/tests -v`.
   3. `backend-and-security-tests` — `postgres:16-alpine` service container, `alembic upgrade head`, cached `yolox_tiny.onnx`, runs `pytest backend/tests tests/integration tests/security -v`.
   4. `frontend-and-compose` — Node `22`, `npm ci`, `npm audit --omit=dev`, `npm test -- --run`, `npm run build`, and `docker compose config` across `tls`, `vision`, and `retention` profiles.
-- **Measured local verification on unified `main` (`v0.2.0-live-wall-ci`, 2026-12-29):**
-  - `vision/tests`: **`75 passed`** (`15.70s`)
-  - `backend/tests` + `tests/integration` + `tests/security` (7-actor / 100%-route coverage across all 51 `/api/v1/*` routes in `test_auth_tenant_matrix.py`, explicit live-preview isolation, corrupt/oversized JPEG fuzz, fuzz/traversal/race suite in `test_input_fuzz_and_traversal.py`, fixed recursive route audit in `test_m7_privacy_audit.py`): **`104 passed`** (`155.24s`)
-  - `frontend`: **`6 files / 21 passed`** (`9.69s`), `vite build` exit `0`, `npm audit --omit=dev`: **`0 vulnerabilities`**
+  5. `browser-security-e2e` — `postgres:16-alpine`, Demo + Sandbox store seeding, uvicorn + Vite, Playwright Chromium running `node scripts/security_e2e.mjs` (uniform `401`/`429`, `HttpOnly`/`SameSite=Lax` cookies, two-tab logout SSE/preview revocation, stored XSS inertness across all 7 pages, mass assignment `422`, cross-tenant `404`, and CSRF `403`).
+- **Measured local verification (`v0.3.0-security-e2e`, 2026-12-30):**
+  - `vision/tests`: **`75 passed`** (`28.16s`)
+  - `backend/tests` + `tests/integration` + `tests/security`: **`111 passed`** (`96` backend/integration + `15` security covering 7-actor / 51-route RBAC & tenant matrix, live-preview isolation, fuzz/traversal/race suite, `429` rate-limiting, `ALLOWED_VIDEO_DIR`/SSRF jail, ASGI `Origin` CSRF, `extra="forbid"`, `413` caps, HTTPS `Secure` cookies, and logout revocation)
+  - `frontend`: **`6 files / 21 passed`**, `vite build` exit `0`, `npm audit --omit=dev`: **`0 vulnerabilities`**
   - `docker compose ... --profile tls --profile vision --profile retention config --quiet`: exit `0`
-  - Playwright UI chaos audit (`scripts/ui_chaos_audit.mjs --seed 42 --actions 200` on rebuilt Docker stack): **`PASS`** (`60.5s`, `1419` `2xx`, `30` `3xx`, `31` expected `4xx`, `pageErrors=0`, `consoleErrors=0`, `http5xx=0`, `leakedTraces=0`, `staffSaveHidden=true`)
+  - Playwright Browser Security E2E (`scripts/security_e2e.mjs` on rebuilt Docker stack + Caddy TLS `:8443`): **`PASS (11/11)`** (including `secure=true` cookie on `:8443` and single-value Caddy headers)
+  - Playwright UI chaos audit (`scripts/ui_chaos_audit.mjs --seed 42 --actions 200`): **`PASS`** (`59.6s`, `1363` `2xx`, `90` `3xx`, `31` expected `4xx`, `pageErrors=0`, `consoleErrors=0`, `http5xx=0`, `leakedTraces=0`, `staffSaveHidden=true`)
 
 ### Backup, Restore & Rollback
 

@@ -1,6 +1,6 @@
-# ShelfSense — Release Handoff (`v0.2.0-live-wall-ci`)
+# ShelfSense — Release Handoff (`v0.3.0-security-e2e`)
 
-> **Release Status:** **ALL 8 MILESTONES (M0–M7), LIVE CAMERA WALL, EN/SR DEMO NARRATION, 4-JOB CI, AND SECURITY/CHAOS HARDENING ARE MERGED INTO `main` AND READY FOR `v0.2.0-live-wall-ci`.**  
+> **Release Status:** **ALL 8 MILESTONES (M0–M7), LIVE CAMERA WALL, EN/SR DEMO NARRATION, 5-JOB CI, AND BROWSER-TO-POSTGRES E2E SECURITY HARDENING ARE READY FOR `v0.3.0-security-e2e`.**  
 > ShelfSense is **software-ready for a single-store pilot**. Live-store deployment remains gated on physical store validation (`PILOT_CHECKLIST.md`) and qualified legal counsel sign-off on `deploy/shopper-notice-template.md`.
 
 ---
@@ -85,3 +85,22 @@ docker compose -f deploy/docker-compose.yml --env-file .env up -d --build
 - `npm --prefix frontend test -- --run`: `6 files / 21 passed` (`9.69s`), `vite build` exit `0` (`999ms`), `npm audit --omit=dev`: `0 vulnerabilities`
 - `docker compose --env-file .env -f deploy/docker-compose.yml up -d --build backend frontend`: both rebuilt and healthy
 - `node scripts/ui_chaos_audit.mjs --seed 42 --actions 200`: `PASS` (`60.5s`, `1419` `2xx`, `30` `3xx`, `31` expected `4xx`, `pageErrors=0`, `consoleErrors=0`, `http5xx=0`, `leakedTraces=0`, `staffSaveHidden=true`; report in gitignored `recordings/chaos_audit_report.json`)
+
+---
+
+## 6. End-to-End Browser, Proxy & API Security Hardening (`feat/security-e2e-suite`, 2026-12-30)
+
+1. **Login Brute-Force Rate Limiting & Uniform Auth Errors (`auth/rate_limit.py`, `api/v1/auth.py`):** Per-account & per-IP sliding-window `LoginRateLimiter` (`429` + `Retry-After`), dummy Argon2 hash verify on unknown emails, uniform `401` payload, env-configurable thresholds.
+2. **Camera `source_ref` Path Jail & SSRF Allowlist (`services/media.py`, `schemas/setup.py`, `api/v1/cameras.py`):** File cameras confined to `ALLOWED_VIDEO_DIR` (blocks `/etc/passwd`, `/app/.env`, dotfiles, `..`, symlinks, URI schemes); RTSP cameras allow only `rtsp://`/`rtsps://` (blocks `file://`, `http://`, `gopher://`, `169.254.169.254`, loopback unless opted in, and embedded credentials).
+3. **Cookie CSRF (`Origin`/`Referer` + `SameSite=Lax`) & Pure-ASGI Security Headers (`auth/security_middleware.py`, `deploy/Caddyfile`):** Rejects cross-origin/null `Origin` and cross-origin `Referer` mutations (`403`), sets `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and `Cache-Control: no-store` on `/api/v1/auth/*`, `/api/v1/media/*`, `/api/v1/alerts/stream`, `/preview.jpg`, `/live.mjpeg`. Live E2E caught duplicated Caddy+FastAPI headers — fixed with `defer` in `deploy/Caddyfile`.
+4. **Mass Assignment (`extra="forbid"`) & Zero Secret Echo:** Applied `ConfigDict(extra="forbid")` across all external write Pydantic schemas.
+5. **Bounded Upload Size Caps (`413`) & Immediate Logout Stream Revocation:** Chunked `read_upload_bounded` / `read_body_bounded` (`MAX_CSV_UPLOAD_BYTES`, `MAX_IMAGE_UPLOAD_BYTES`, `MAX_PREVIEW_BYTES`), in-memory `SessionRevocationRegistry` checked inside SSE/MJPEG generators, and frontend `401` redirect handler in `api/client.ts` + `App.tsx`.
+6. **Verified on `feat/security-e2e-suite`:**
+   - `pytest vision/tests -v`: `75 passed in 28.16s`
+   - `pytest backend/tests tests/integration -v`: `96 passed, 14 warnings in 370.04s`
+   - `pytest tests/security -v`: `15 passed, 33 warnings in 37.99s` (includes 7 tests in `test_e2e_security_flows.py`, plus `X-Forwarded-Proto: https` → `Secure` cookie, Windows drive path & internal Docker service SSRF blocks, and revoked cookie `401` on `/preview.jpg` & `/live.mjpeg`)
+   - `npm --prefix frontend test -- --run` & `vite build`: `6 files / 21 passed`, exit `0`
+   - `node scripts/security_e2e.mjs`: `PASS (11/11)` against live HTTP `:5173` + Caddy TLS `:8443` (verified `cookies.tls_secure_flag_on_caddy_8443` `httpOnly=true sameSite=Lax secure=true`, single-value Caddy headers, `two_tab_logout` `{"me":401,"sse":401,"prev":401}`, stored XSS inert with `dialogs=0 consoleErrors=0`, mass assignment `422`, cross-tenant `404`, and CSRF `403`)
+   - `node scripts/ui_chaos_audit.mjs --seed 42 --actions 200`: `PASS` (`59.6s`, `1363` `2xx`, `90` `3xx`, `31` `4xx`, `pageErrors=0`, `consoleErrors=0`, `http5xx=0`, `leakedTraces=0`, `staffSaveHidden=true`)
+   - Remote release gate: GitHub Actions run `52786475826` passed **4/4** on `main` (`aedf7ec`), annotated tag **`v0.2.0-live-wall-ci`** pushed to `origin`.
+   - Config hardening note: local `.env` aligned to `.env.example` (`CORS_ORIGINS=http://localhost:5173,https://localhost:8443`) after `security_e2e.mjs` caught `403` on Caddy `:8443` login.

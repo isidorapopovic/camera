@@ -8,7 +8,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.orm import Session
 
 from backend.auth.dependencies import get_current_user, require_role
@@ -55,6 +55,7 @@ class SettingsOut(BaseModel):
 
 
 class SettingsUpdateIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     name: str | None = Field(default=None, min_length=1, max_length=120)
     timezone: str | None = None
     event_retention_days: int | None = Field(default=None, ge=1, le=365)

@@ -3,6 +3,7 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -29,7 +30,19 @@ class Settings(BaseSettings):
     vision_model_path: str = ""
     vision_intra_op_threads: int = 4
     log_level: str = "INFO"
-    cors_origins: str = "http://localhost:5173"
+    cors_origins: str = "http://localhost:5173,https://localhost:8443"
+
+    login_rate_limit_max_attempts: int = Field(
+        default=8,
+        validation_alias=AliasChoices("LOGIN_RATE_LIMIT_MAX_ATTEMPTS", "AUTH_LOGIN_MAX_ATTEMPTS"),
+    )
+    login_rate_limit_ip_max_attempts: int = 24
+    login_rate_limit_window_sec: int = 60
+
+    allowed_video_dir: str = "/app/local_clips"
+    allow_local_rtsp_hosts: bool = False
+    max_csv_upload_bytes: int = 5 * 1024 * 1024
+    max_image_upload_bytes: int = 10 * 1024 * 1024
 
     demo_seed_owner_email: str = "owner@demo.shelfsense.local"
     demo_seed_owner_password: str = ""

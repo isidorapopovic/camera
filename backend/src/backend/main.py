@@ -21,6 +21,7 @@ from backend.api.v1 import (
     stores,
     zones,
 )
+from backend.auth.security_middleware import OriginCsrfMiddleware, SecurityHeadersMiddleware
 from backend.config import get_settings
 from backend.logging import configure_logging, redact_secrets
 
@@ -49,6 +50,8 @@ def create_app() -> FastAPI:
             }
             sanitized.append(clean)
         return JSONResponse(status_code=422, content={"detail": sanitized})
+    app.add_middleware(SecurityHeadersMiddleware)
+    app.add_middleware(OriginCsrfMiddleware)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,

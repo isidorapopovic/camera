@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend.auth.dependencies import get_current_user, require_role
+from backend.auth.security_middleware import read_upload_bounded
 from backend.config import get_settings
 from backend.db.models import Camera, Store, User, Zone
 from backend.db.session import get_db
@@ -78,9 +79,10 @@ async def create_zone_reference(
     if cam is None or cam.store_id != user.store_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Camera not found")
 
+    settings = get_settings()
     is_synthetic = False
     if file is not None:
-        raw = await file.read()
+        raw = await read_upload_bounded(file, settings.max_image_upload_bytes, label="image")
         arr = np.frombuffer(raw, dtype=np.uint8)
         decoded = cv2.imdecode(arr, cv2.IMREAD_COLOR)
         if decoded is None:
@@ -89,6 +91,8 @@ async def create_zone_reference(
     else:
         try:
             image_bgr = read_video_first_frame(cam.source_ref)
+        except PermissionError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
         except FileNotFoundError:
             if not cam.is_demo:
                 raise HTTPException(status_code=404, detail="Camera video file not found locally")
@@ -110,7 +114,6 @@ async def create_zone_reference(
             ),
         )
 
-    settings = get_settings()
     try:
         ref, saved = save_shelf_reference(
             db,

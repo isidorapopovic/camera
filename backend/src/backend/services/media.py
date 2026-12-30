@@ -1,21 +1,124 @@
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import os
 import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal, Protocol
+from urllib.parse import urlsplit
 from uuid import UUID
 
 import cv2
 import numpy as np
 from numpy.typing import NDArray
 
+from backend.config import get_settings
 from backend.services.detector_loader import PersonDetectorUnavailableError
 
 _SAFE_FILENAME_RE = re.compile(r"^[a-zA-Z0-9._-]+$")
+_EMBEDDED_CREDS_RE = re.compile(r"://[^/\s:@]+:[^/\s@]+@")
+_ALLOWED_RTSP_SCHEMES = frozenset({"rtsp", "rtsps"})
+_BLOCKED_HOSTNAMES = frozenset({"metadata.google.internal", "metadata.internal"})
+_LOOPBACK_HOSTNAMES = frozenset({"localhost", "localhost.localdomain"})
+_INTERNAL_SERVICE_HOSTNAMES = frozenset({"postgres", "backend", "frontend", "caddy"})
+_WINDOWS_DRIVE_RE = re.compile(r"^[a-zA-Z]:")
 ALLOWED_MEDIA_BUCKETS = frozenset({"snapshots", "references", "alerts"})
+
+
+def _get_allowed_video_base_dir() -> Path:
+    configured = Path(get_settings().allowed_video_dir)
+    if configured.exists() or configured != Path("/app/local_clips"):
+        return configured.resolve()
+    repo_fallback = Path(__file__).resolve().parents[4] / "local_clips"
+    return repo_fallback.resolve()
+
+
+def resolve_allowed_video_path(source_ref: str) -> Path:
+    """Resolve a camera file source_ref strictly inside ALLOWED_VIDEO_DIR (blocks LFI/traversal/symlinks)."""
+    cleaned = source_ref.strip()
+    if not cleaned or "\x00" in cleaned:
+        raise PermissionError("Invalid video file path")
+    if "://" in cleaned:
+        raise PermissionError("URI schemes are not allowed for file cameras")
+    if "\\" in cleaned:
+        raise PermissionError("Backslash traversal is not allowed in file source_ref")
+
+    base_dir = _get_allowed_video_base_dir()
+    normalized = cleaned.replace("\\", "/")
+    parts = [p for p in normalized.split("/") if p]
+    if ".." in parts:
+        raise PermissionError("Path traversal ('..') is forbidden in file source_ref")
+    if any(p.startswith(".") for p in parts):
+        raise PermissionError("Hidden files/dotfiles are forbidden in file source_ref")
+
+    raw_path = Path(cleaned)
+    if _WINDOWS_DRIVE_RE.match(cleaned) and not raw_path.resolve().is_relative_to(base_dir):
+        raise PermissionError("Camera file path must reside strictly inside ALLOWED_VIDEO_DIR")
+    if raw_path.is_absolute():
+        candidate = raw_path.resolve()
+    else:
+        rel = cleaned
+        if rel.startswith("local_clips/"):
+            rel = rel[len("local_clips/") :]
+        if not rel or rel.startswith("/"):
+            raise PermissionError("Invalid relative video path")
+        candidate = (base_dir / rel).resolve()
+
+    if not candidate.is_relative_to(base_dir) or candidate == base_dir:
+        raise PermissionError("Camera file path must reside strictly inside ALLOWED_VIDEO_DIR")
+    return candidate
+
+
+def validate_camera_source_ref(source_type: str, source_ref: str) -> str:
+    """Enforce path jail for file cameras and strict RTSP/SSRF allowlist for rtsp cameras."""
+    cleaned = source_ref.strip()
+    if not cleaned:
+        raise ValueError("source_ref must not be empty")
+    if "\x00" in cleaned:
+        raise ValueError("source_ref contains invalid null byte")
+    if _EMBEDDED_CREDS_RE.search(cleaned):
+        # Never echo the rejected URL back into validation errors/logs.
+        raise ValueError("Plaintext credentials are forbidden in source_ref; use credentials_env_key instead.")
+
+    if source_type == "file":
+        try:
+            resolve_allowed_video_path(cleaned)
+        except PermissionError as exc:
+            raise ValueError(str(exc)) from exc
+        return cleaned
+
+    if source_type == "rtsp":
+        parsed = urlsplit(cleaned)
+        scheme = parsed.scheme.lower()
+        if scheme not in _ALLOWED_RTSP_SCHEMES:
+            raise ValueError("RTSP camera source_ref must use rtsp:// or rtsps:// scheme")
+        if parsed.username is not None or parsed.password is not None:
+            raise ValueError("Plaintext credentials are forbidden in source_ref; use credentials_env_key instead.")
+        host = (parsed.hostname or "").strip().lower()
+        if not host:
+            raise ValueError("RTSP camera source_ref must include a hostname")
+        if host in _BLOCKED_HOSTNAMES:
+            raise ValueError("Cloud metadata hosts are forbidden in RTSP source_ref")
+
+        allow_local = get_settings().allow_local_rtsp_hosts
+        if (host in _LOOPBACK_HOSTNAMES or host in _INTERNAL_SERVICE_HOSTNAMES) and not allow_local:
+            raise ValueError("Loopback and internal service RTSP hosts are disabled unless ALLOW_LOCAL_RTSP_HOSTS=true")
+
+        try:
+            ip = ipaddress.ip_address(host)
+        except ValueError:
+            ip = None
+
+        if ip is not None:
+            if ip.is_link_local or ip.is_multicast:
+                raise ValueError("Link-local and cloud metadata IPs are forbidden in RTSP source_ref")
+            if (ip.is_loopback or ip.is_unspecified) and not allow_local:
+                raise ValueError("Loopback/unspecified RTSP IPs are disabled unless ALLOW_LOCAL_RTSP_HOSTS=true")
+        return cleaned
+
+    raise ValueError(f"Unsupported camera source_type: {source_type}")
 
 
 class _BBoxLike(Protocol):
@@ -254,7 +357,7 @@ def resolve_store_snapshot_path(media_root: str | Path, store_id: UUID, filename
 
 
 def read_video_first_frame(video_path: str | Path) -> NDArray[np.uint8]:
-    p = Path(video_path)
+    p = resolve_allowed_video_path(str(video_path))
     if not p.exists():
         raise FileNotFoundError(f"Video source not found: {p}")
     cap = cv2.VideoCapture(str(p))

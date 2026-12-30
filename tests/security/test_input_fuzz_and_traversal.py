@@ -47,6 +47,10 @@ def fuzz_env(tmp_path: Path, monkeypatch):
     media_root = tmp_path / "media"
     media_root.mkdir()
     monkeypatch.setenv("MEDIA_ROOT", str(media_root))
+    from backend.auth.rate_limit import login_rate_limiter, session_revocation_registry
+
+    login_rate_limiter.reset()
+    session_revocation_registry.reset()
     get_settings.cache_clear()
     get_engine.cache_clear()
 

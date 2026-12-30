@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Uplo
 from sqlalchemy.orm import Session
 
 from backend.auth.dependencies import require_ingest_key
+from backend.auth.security_middleware import read_body_bounded, read_upload_bounded
 from backend.db.models import Camera
 from backend.db.session import get_db
 from backend.schemas.ingest import EventBatchIn, IngestBatchOut
@@ -116,10 +117,14 @@ async def ingest_preview_frame(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Camera not found")
 
     if frame is not None:
-        hud_bytes = await frame.read(MAX_PREVIEW_BYTES + 1)
-        clean_bytes = await clean_frame.read(MAX_PREVIEW_BYTES + 1) if clean_frame is not None else None
+        hud_bytes = await read_upload_bounded(frame, MAX_PREVIEW_BYTES, label="preview frame")
+        clean_bytes = (
+            await read_upload_bounded(clean_frame, MAX_PREVIEW_BYTES, label="clean preview frame")
+            if clean_frame is not None
+            else None
+        )
     else:
-        hud_bytes = await request.body()
+        hud_bytes = await read_body_bounded(request, MAX_PREVIEW_BYTES, label="preview frame")
         clean_bytes = None
 
     if len(hud_bytes) > MAX_PREVIEW_BYTES or (clean_bytes is not None and len(clean_bytes) > MAX_PREVIEW_BYTES):

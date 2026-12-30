@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class PromotionSuggestionOut(BaseModel):
@@ -39,5 +39,6 @@ class PromoGenerateOut(BaseModel):
 
 
 class PromoDecisionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     action: Literal["approve", "reject"]
     decision_note: str | None = Field(default=None, max_length=500)

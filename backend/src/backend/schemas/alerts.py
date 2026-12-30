@@ -5,7 +5,7 @@ from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class ShelfReferenceOut(BaseModel):
@@ -21,6 +21,7 @@ class ShelfReferenceOut(BaseModel):
 
 
 class AlertActionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     action: Literal["acknowledge", "resolve", "false_alarm"]
     note: str | None = Field(default=None, max_length=500)
 
@@ -62,6 +63,7 @@ class ShelfStatusOut(BaseModel):
 
 
 class ShelfObservationPayloadIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     zone_id: UUID
     observed_at_utc: datetime | None = None
     state: Literal["full", "low", "empty", "unknown"]
