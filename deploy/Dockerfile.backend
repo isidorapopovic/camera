@@ -15,11 +15,15 @@ COPY backend/alembic ./backend/alembic
 
 RUN pip install --no-cache-dir ./vision ./backend
 
-# Mount Apache-2.0 ONNX weights read-only at /app/models (see docker-compose.yml)
-# so snapshot and shelf-reference captures blur detected people fail-closed.
-RUN mkdir -p /data/media /app/models
+# Create explicit non-root runtime user/group shared with vision worker for /data/media & /data/buffer
+RUN groupadd --system --gid 10001 shelfsense \
+    && useradd --system --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin shelfsense \
+    && mkdir -p /data/media /data/buffer /app/models \
+    && chown -R 10001:10001 /data/media /data/buffer /app
 
 WORKDIR /app/backend
+
+USER shelfsense
 
 EXPOSE 8000
 
