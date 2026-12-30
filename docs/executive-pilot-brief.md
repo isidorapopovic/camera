@@ -1,7 +1,7 @@
 # ShelfSense — Executive Technical & Pilot Readiness Brief
 
-**Version:** `v0.1.0-pilot-ready` (`main` @ `46d016d`)  
-**Date:** 2026-12-29  
+**Version:** `v0.2.0-live-wall-ci` (`main`)  
+**Date:** 2026-12-30  
 **Audience:** Store Owner / Business Decision-Maker / Business Mentor  
 **Status:** Software-ready for a controlled single-store pilot (pending legal review & physical CCTV validation)
 
@@ -17,10 +17,11 @@ Retail managers routinely spot empty shelves too late and run discounts without 
 | **Zone dwell vs. POS sales** | Measures stops (`>= 3s`) and engaged visits (`>= 15s`) per aisle or shelf zone and aligns them with imported 9-column POS sales CSVs — explicitly labelled as a **zone-level comparison**, never an individual shopper conversion rate. |
 | **Low / empty shelf alerts** | Compares unoccluded shelf views against person-blurred `full` and `empty` reference images, requires multiple consistent checks before alerting to prevent flicker, enforces at most one open alert per shelf, streams live alerts to the dashboard, and auto-closes on restock. |
 | **Explainable restock & promo rules** | Runs three plain-code rules (zero black-box ML): **(1) Frequent stockouts** (*restock earlier — suppresses promotions*), **(2) High dwell + low sales** (*review price or test promo*), and **(3) Recurring quiet hours** (*test time-limited offer*, excluding closed days/holidays). Every card displays sample size, date window, and numbers; an `owner` must approve or reject manually — nothing applies automatically. |
+| **Live blurred camera wall** | Displays RAM-only MJPEG/JPEG camera previews (`maxsize=1`, `15s` TTL, zero disk or DB writes) with irreversible `PersonBlurFilter` permanently locked ON *before* toggleable zone/track/shelf HUD overlays, click-to-expand Inspector Modal, honest offline fallback (`UNKNOWN`), and **`SYNTHETIC DEMO SIMULATION`** for demo stores. |
 
 **Why single-PC local deployment matters:** Video decoding, AI detection, database storage, and the dashboard run via Docker Compose on **one computer inside the store**. No video leaves the building, which eliminates cloud video ingress and storage fees, avoids internet bandwidth bottlenecks, and keeps buffering events locally in SQLite WAL if the API or network restarts.
 
-**Verified software baseline on `main`:** `68/68` vision tests, `93/93` backend & integration tests, `18/18` frontend tests, clean production UI build (`vite build`), and validated Docker Compose configuration across `tls`, `vision`, and `retention` profiles.
+**Verified software baseline on `main`:** `75/75` vision tests, `104/104` backend, integration & security tests, `21/21` frontend tests, `0` runtime npm vulnerabilities, `200`-action Playwright UI chaos audit (`PASS`: `0` page/console errors, `0` HTTP `5xx`), clean production UI build (`vite build`), validated Docker Compose configuration (`tls`, `vision`, `retention` profiles), and `4/4` green GitHub Actions CI jobs.
 
 ---
 
@@ -32,11 +33,13 @@ Retail managers routinely spot empty shelves too late and run discounts without 
 - **Mandatory fail-closed person blurring:** Every saved shelf reference image and optional alert verification crop passes through irreversible Gaussian blurring over detected people before touching disk. On non-demo stores, if ONNX person-detector weights are missing or fail to load, the API returns HTTP `503` and writes **zero bytes** to disk.
 - **30-day raw auto-purge:** A configurable retention job removes detailed raw events (`visit_event`, `dwell_event`, `shelf_observation`) and expired snapshot/alert images older than `store.event_retention_days` (default `30` days), while preserving anonymous hourly aggregates, shelf references, sales records, and promotion history.
 - **Access control, credential hygiene & local TLS:** Argon2id password hashing with `HttpOnly` cookie sessions (`owner` full control; `staff` read-only setup/settings/promos with alert triage), worker `INGEST_API_KEY` isolation, env-var-only RTSP credentials scrubbed from all logs and errors, and Caddy local HTTPS termination (`flush_interval -1` for unbuffered SSE alerts).
+- **RAM-only live blurred previews:** Overview previews keep at most 1 JPEG per camera in backend RAM (`maxsize=1`, `15s` TTL, zero bytes written to disk or PostgreSQL). `PersonBlurFilter` runs irreversibly *before* HUD overlays are drawn and cannot be disabled from the UI.
+- **Automated security matrix & 4-job CI gate:** A dynamic **7-actor / 51-route auth & cross-tenant isolation matrix** verifies RBAC, media isolation, live-preview isolation, and `INGEST_API_KEY` separation. Fuzz/traversal/formula-injection/oversized-JPEG tests and atomic row-locking (`.with_for_update()` returning `[200, 409]` on concurrent alert/promo triage) run in a **4-job GitHub Actions CI pipeline** (`license-and-hygiene`, `vision-tests`, `backend-and-security-tests`, `frontend-and-compose`).
 - **Legal review gate:** A printable entrance signage template (`deploy/shopper-notice-template.md`) carries a mandatory **"TEMPLATE — LEGAL REVIEW REQUIRED BEFORE STORE USE"** banner and requires qualified legal counsel sign-off before live use.
 
 ### Commercial IP & Licence Audit (`LICENSES.md`)
 - **Permissive commercial stack only:** Core Python packages, React/TypeScript frontend, database drivers (`pg8000` BSD-3-Clause, `asyncpg` Apache-2.0 — zero LGPL `psycopg`), container images (`postgres:16-alpine`, `python:3.13-slim`, `node:22-alpine`, `caddy:2-alpine`), and AI models (`Megvii YOLOX-S` & `YOLOX-Tiny` Apache-2.0, in-repo `ByteTrack` MIT) use permissive licences. Standard `ultralytics` (`AGPL-3.0`) is blocked and verified absent by automated tests.
-- **Disclosed exceptions & dependency hygiene:** `certifi` (`MPL-2.0`, unmodified Mozilla CA bundle pulled transitively by `httpx`) is documented explicitly. Frontend runtime bundle (`npm audit --omit=dev`) has **`0 vulnerabilities`** (`5` dev-only advisories exist in `vitest`/`jsdom` test tooling and do not ship in the built app).
+- **Optional walkthrough tooling & dependency hygiene:** Local demo recording uses `playwright-core` (`Apache-2.0`, dev-only) and optional narration uses `gTTS` (`MIT`, isolated via `uv run`). `certifi` (`MPL-2.0`, unmodified Mozilla CA bundle pulled transitively by `httpx`) is documented explicitly. Frontend runtime bundle (`npm audit --omit=dev`) has **`0 vulnerabilities`** (`5` dev-only advisories exist in `vitest`/`jsdom` test tooling and do not ship in the built app).
 
 ---
 
@@ -99,7 +102,7 @@ At the default `6 FPS` person-analysis rate, `YOLOX-Tiny` runs comfortably in re
 **Demo accounts:** `owner@demo.shelfsense.local` (full control) / `staff@demo.shelfsense.local` (read-only setup/settings/promos; passwords in local `.env`).  
 **Disclosure:** Point out the persistent **"SYNTHETIC DEMO MODE"** banner — all charts and recommendations reflect a deterministic 60-day synthetic dataset (`is_demo = true`, `Europe/Belgrade`), not a live store.
 
-1. **Overview (0:00–0:45):** Sign in as `owner`. Show the `Europe/Belgrade` timezone badge, KPI totals, trend chart with **hatched `Unknown` gap overlay** (offline camera time is never plotted as zero), date filter, and **Export CSV**.
+1. **Overview (0:00–0:45):** Sign in as `owner`. Show the **Live Camera Feeds** panel (`SYNTHETIC DEMO SIMULATION` on the Demo Store; live blurred supermarket stream, `HUD overlays` toggle, and Inspector Modal on **Pilot Sandbox Store**), `Europe/Belgrade` timezone badge, KPI totals, trend chart with **hatched `Unknown` gap overlay** (offline camera time is never plotted as zero), date filter, and **Export CSV**.
 2. **Zones and heatmap (0:45–1:20):** Open **Zones**. Review the normalized polygon heatmap and stop/engaged dwell table (`>= 3s` stop, `>= 15s` engaged).
 3. **Shelves and alerts (1:20–2:10):** Open **Shelves and alerts**. Highlight the live SSE status indicator, `FULL` / `LOW` / `EMPTY` / `UNKNOWN` shelf cards, blurred verification modal, and 1-click triage (`Acknowledge`, `Resolve`, `False Alarm`).
 4. **Sales and attention (2:10–2:55):** Open **Sales**. Point out the **"Zone-level comparison, not an individual conversion rate"** banner. Upload a sample CSV and click **Validate (dry run)** to show row-level errors without DB writes, then demonstrate idempotent import and duplicate protection.
