@@ -349,3 +349,13 @@ def test_rule3_quiet_hours_requires_28_days_and_ignores_closed_hours(clean_db: S
     # Earlier pending suggestions were expired when regenerated
     expired = clean_db.execute(select(PromotionSuggestion).where(PromotionSuggestion.status == "expired")).scalars().all()
     assert len(expired) == len(res_short.created)
+
+
+def test_post_closing_local_time_still_counts_all_14_prior_open_days(clean_db: Session) -> None:
+    store, _cam, z_s, z_c, p_s, p_c = _seed_base(clean_db)
+    # 22:35 UTC = 23:35 CET (Europe/Belgrade), after 20:00 store closing time.
+    as_of = datetime(2026, 12, 30, 22, 35, tzinfo=timezone.utc)
+    _add_days_metrics(clean_db, store, z_s, z_c, p_s, p_c, days=14, as_of=as_of)
+
+    res = generate_suggestions(clean_db, store_id=store.id, as_of_utc=as_of)
+    assert res.status == "ok", res.reasons

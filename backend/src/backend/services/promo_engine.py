@@ -179,8 +179,9 @@ def generate_suggestions(
     closed_dates = _closed_dates_set(store)
 
     window_end = (as_of_utc or datetime.now(tz=timezone.utc)).astimezone(timezone.utc)
-    window_start_14d = window_end - timedelta(days=14)
-    window_start_60d = window_end - timedelta(days=60)
+    local_today_start = window_end.astimezone(tz).replace(hour=0, minute=0, second=0, microsecond=0)
+    window_start_14d = (local_today_start - timedelta(days=14)).astimezone(timezone.utc)
+    window_start_60d = (local_today_start - timedelta(days=60)).astimezone(timezone.utc)
 
     # Fetch 60d store hourly metrics once for global guards & Rule 3
     all_store_metrics = db.execute(
@@ -225,7 +226,7 @@ def generate_suggestions(
     # Exclude closed holiday dates from the 14-day minimum open-day requirement
     closed_in_14d = 0
     cursor_d = window_start_14d.astimezone(tz).date()
-    end_d = window_end.astimezone(tz).date()
+    end_d = local_today_start.date()
     while cursor_d < end_d:
         if cursor_d.isoformat() in closed_dates:
             closed_in_14d += 1
