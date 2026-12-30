@@ -1,6 +1,6 @@
-# ShelfSense — Release Handoff (`v0.2.0-live-wall-ci`)
+# ShelfSense — Release Handoff (`v0.3.0-security-e2e`)
 
-> **Release Status:** **ALL 8 MILESTONES (M0–M7), LIVE CAMERA WALL, EN/SR DEMO NARRATION, 4-JOB CI, AND SECURITY/CHAOS HARDENING ARE MERGED INTO `main` AND READY FOR `v0.2.0-live-wall-ci`.**  
+> **Release Status:** **ALL 8 MILESTONES (M0–M7), LIVE CAMERA WALL, EN/SR DEMO NARRATION, 5-JOB CI, AND BROWSER-TO-POSTGRES E2E SECURITY HARDENING ARE READY FOR `v0.3.0-security-e2e`.**  
 > ShelfSense is **software-ready for a single-store pilot**. Live-store deployment remains gated on physical store validation (`PILOT_CHECKLIST.md`) and qualified legal counsel sign-off on `deploy/shopper-notice-template.md`.
 
 ---

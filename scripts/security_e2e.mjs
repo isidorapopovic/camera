@@ -394,9 +394,21 @@ async function main() {
         fetch("/api/v1/cameras/live-status", { credentials: "include" }).then((r) => r.json()),
         fetch("/api/v1/promotions/suggestions", { credentials: "include" }).then((r) => r.json()),
       ]);
+      const camId = cams[0]?.id || null;
+      let snapshotUrl = live.find((c) => c.last_snapshot_url)?.last_snapshot_url || null;
+      if (!snapshotUrl && camId) {
+        const snapResp = await fetch(`/api/v1/cameras/${camId}/snapshot`, {
+          method: "POST",
+          credentials: "include",
+        });
+        if (snapResp.ok) {
+          const snapBody = await snapResp.json();
+          snapshotUrl = snapBody.snapshot_url || null;
+        }
+      }
       return {
-        camId: cams[0]?.id || null,
-        snapshotUrl: live.find((c) => c.last_snapshot_url)?.last_snapshot_url || null,
+        camId,
+        snapshotUrl,
         alertId: alerts[0]?.id || null,
         alertCropUrl: alerts.find((a) => a.blurred_snapshot_url)?.blurred_snapshot_url || null,
         promoId: promos[0]?.id || null,

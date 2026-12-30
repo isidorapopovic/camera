@@ -1,6 +1,6 @@
 # ShelfSense — Executive Technical & Pilot Readiness Brief
 
-**Version:** `v0.2.0-live-wall-ci` (`main`)  
+**Version:** `v0.3.0-security-e2e` (`main`)  
 **Date:** 2026-12-30  
 **Audience:** Store Owner / Business Decision-Maker / Business Mentor  
 **Status:** Software-ready for a controlled single-store pilot (pending legal review & physical CCTV validation)
@@ -21,7 +21,7 @@ Retail managers routinely spot empty shelves too late and run discounts without 
 
 **Why single-PC local deployment matters:** Video decoding, AI detection, database storage, and the dashboard run via Docker Compose on **one computer inside the store**. No video leaves the building, which eliminates cloud video ingress and storage fees, avoids internet bandwidth bottlenecks, and keeps buffering events locally in SQLite WAL if the API or network restarts.
 
-**Verified software baseline on `main`:** `75/75` vision tests, `104/104` backend, integration & security tests, `21/21` frontend tests, `0` runtime npm vulnerabilities, `200`-action Playwright UI chaos audit (`PASS`: `0` page/console errors, `0` HTTP `5xx`), clean production UI build (`vite build`), validated Docker Compose configuration (`tls`, `vision`, `retention` profiles), and `4/4` green GitHub Actions CI jobs.
+**Verified software baseline on `main`:** `75/75` vision tests, `111/111` backend, integration & security tests, `21/21` frontend tests, `0` runtime npm vulnerabilities, `11/11` Playwright Browser Security E2E checks (incl. Caddy `:8443` `Secure` cookies), `200`-action Playwright UI chaos audit (`PASS`: `0` page/console errors, `0` HTTP `5xx`), clean `vite build`, validated Docker Compose config, and `5/5` GitHub Actions CI jobs.
 
 ---
 
@@ -34,7 +34,8 @@ Retail managers routinely spot empty shelves too late and run discounts without 
 - **30-day raw auto-purge:** A configurable retention job removes detailed raw events (`visit_event`, `dwell_event`, `shelf_observation`) and expired snapshot/alert images older than `store.event_retention_days` (default `30` days), while preserving anonymous hourly aggregates, shelf references, sales records, and promotion history.
 - **Access control, credential hygiene & local TLS:** Argon2id password hashing with `HttpOnly` cookie sessions (`owner` full control; `staff` read-only setup/settings/promos with alert triage), worker `INGEST_API_KEY` isolation, env-var-only RTSP credentials scrubbed from all logs and errors, and Caddy local HTTPS termination (`flush_interval -1` for unbuffered SSE alerts).
 - **RAM-only live blurred previews:** Overview previews keep at most 1 JPEG per camera in backend RAM (`maxsize=1`, `15s` TTL, zero bytes written to disk or PostgreSQL). `PersonBlurFilter` runs irreversibly *before* HUD overlays are drawn and cannot be disabled from the UI.
-- **Automated security matrix & 4-job CI gate:** A dynamic **7-actor / 51-route auth & cross-tenant isolation matrix** verifies RBAC, media isolation, live-preview isolation, and `INGEST_API_KEY` separation. Fuzz/traversal/formula-injection/oversized-JPEG tests and atomic row-locking (`.with_for_update()` returning `[200, 409]` on concurrent alert/promo triage) run in a **4-job GitHub Actions CI pipeline** (`license-and-hygiene`, `vision-tests`, `backend-and-security-tests`, `frontend-and-compose`).
+- **Automated security matrix & 5-job CI gate:** A dynamic **7-actor / 51-route auth & cross-tenant isolation matrix**, fuzz/traversal/formula-injection/oversized-JPEG tests, and atomic row-locking (`.with_for_update()` returning `[200, 409]` on concurrent alert/promo triage) run in a **5-job GitHub Actions CI pipeline** (`license-and-hygiene`, `vision-tests`, `backend-and-security-tests`, `frontend-and-compose`, `browser-security-e2e`).
+- **Browser-to-Postgres E2E security controls:** Enforces sliding-window login `429` throttling (`Retry-After`) + uniform `401` responses, `ALLOWED_VIDEO_DIR` & RTSP SSRF path/scheme jails (blocking metadata, Windows drives & internal services), pure-ASGI `Origin`/`Referer` CSRF rejection (`403`), `extra="forbid"` mass-assignment guards, chunked `413` upload/stream caps, multi-tab logout SSE/MJPEG revocation (`401`), single-value Caddy+FastAPI security headers (`defer`), and `HttpOnly` + `SameSite=Lax` + `Secure` cookies over Caddy `:8443`.
 - **Legal review gate:** A printable entrance signage template (`deploy/shopper-notice-template.md`) carries a mandatory **"TEMPLATE — LEGAL REVIEW REQUIRED BEFORE STORE USE"** banner and requires qualified legal counsel sign-off before live use.
 
 ### Commercial IP & Licence Audit (`LICENSES.md`)

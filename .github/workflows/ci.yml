@@ -292,13 +292,14 @@ jobs:
           npm --prefix frontend ci
           npx --prefix frontend playwright-core install --with-deps chromium
 
-      - name: Migrate, seed Demo store, start backend & frontend, run security_e2e.mjs
+      - name: Migrate, seed Demo & Sandbox stores, start backend & frontend, run security_e2e.mjs
         run: |
           (cd backend && ../.venv/bin/alembic -c alembic.ini upgrade head)
           .venv/bin/python -m backend.services.demo_seed
+          .venv/bin/python -m backend.services.sandbox_bootstrap
           .venv/bin/uvicorn backend.main:app --host 127.0.0.1 --port 8000 > /tmp/uvicorn.log 2>&1 &
           BACK_PID=$!
-          VITE_API_PROXY_TARGET=http://127.0.0.1:8000 npm --prefix frontend run dev -- --host 127.0.0.1 --port 5173 > /tmp/vite.log 2>&1 &
+          VITE_API_PROXY_TARGET=http://127.0.0.1:8000 npm --prefix frontend run dev -- --host 0.0.0.0 --port 5173 > /tmp/vite.log 2>&1 &
           FRONT_PID=$!
           trap 'kill $BACK_PID $FRONT_PID 2>/dev/null || true' EXIT
           for i in $(seq 1 30); do
@@ -307,4 +308,4 @@ jobs:
             fi
             sleep 1
           done
-          SHELFSENSE_URL=http://localhost:5173 PLAYWRIGHT_CHANNEL="" node scripts/security_e2e.mjs
+          SHELFSENSE_URL=http://127.0.0.1:5173 PLAYWRIGHT_CHANNEL="" node scripts/security_e2e.mjs || { echo "=== UVICORN LOG ==="; tail -n 50 /tmp/uvicorn.log; echo "=== VITE LOG ==="; tail -n 50 /tmp/vite.log; exit 1; }
